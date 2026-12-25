@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   ChevronsLeftRightEllipsisIcon,
   EllipsisIcon,
+  FingerprintIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -70,6 +71,7 @@ import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
+import { openRemoteSudoDialog, useRemoteSudoHost } from "~/remoteSudo";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { readEnvironmentScope } from "~/state/session";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
@@ -181,6 +183,7 @@ export function SavedBackendListRow({
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const environmentId = environment.environmentId;
+  const remoteSudoHost = useRemoteSudoHost(environmentId);
   const unsupported = environment.connection.phase === "unsupported";
   const blocked = unsupported && !hasSavedBearerRoute(environment.entry);
   const enabled = environment.entry.enabled && !unsupported;
@@ -517,6 +520,12 @@ export function SavedBackendListRow({
             <RouteIcon />
             {routesOpen ? gt`Hide routes` : gt`Routes`}
           </MenuItem>
+          {remoteSudoHost ? (
+            <MenuItem onClick={() => openRemoteSudoDialog(remoteSudoHost)}>
+              <FingerprintIcon />
+              <T>Touch ID for sudo…</T>
+            </MenuItem>
+          ) : null}
           {mcpUrl ? (
             <MenuItem onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
               <T>Copy MCP URL</T>

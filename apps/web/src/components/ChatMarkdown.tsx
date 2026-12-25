@@ -160,6 +160,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
+import { openRemoteSudoDialog, useRemoteSudoHost } from "../remoteSudo";
 import { rightPanelHostRef, startPanelOpen, useRightPanelStore } from "../rightPanelStore";
 import { FileLinkOpenerContext } from "./files/fileLinkOpener";
 import { useDiffPanelStore } from "../diffPanelStore";
@@ -2269,8 +2270,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
+      threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const remoteSudoHost = useRemoteSudoHost(threadRef?.environmentId ?? null);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
@@ -2339,6 +2342,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
           onRunShellCommand && !isStreaming && isClosedCodeFence(node, text, codeBlock.code)
             ? onRunShellCommand
             : undefined
+        }
+        onRunSudoCommand={
+          remoteSudoHost === null
+            ? undefined
+            : (command) => openRemoteSudoDialog(remoteSudoHost, command)
         }
         isStreaming={isStreaming}
       >

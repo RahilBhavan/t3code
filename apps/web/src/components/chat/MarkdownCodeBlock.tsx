@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
-import { PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, FingerprintIcon, PlayIcon, WrapTextIcon } from "lucide-react";
+import { parseSimpleSudoCommand } from "@t3tools/shared/remoteSudo";
 import { toHtml } from "hast-util-to-html";
 import React, { use, useEffect, useState, type ReactNode } from "react";
 
@@ -138,6 +139,7 @@ export function MarkdownCodeBlock({
   fenceTitle,
   theme,
   onRunShellCommand,
+  onRunSudoCommand,
   isStreaming,
   viewToggle,
   canWrap = true,
@@ -149,6 +151,8 @@ export function MarkdownCodeBlock({
   fenceTitle: string | null;
   theme: "light" | "dark";
   onRunShellCommand?: ((command: string) => void) | undefined;
+  /** Set when this Mac can approve sudo on the thread's SSH host with Touch ID. */
+  onRunSudoCommand?: ((command: string) => void) | undefined;
   isStreaming: boolean;
   viewToggle?: ReactNode;
   canWrap?: boolean;
@@ -184,6 +188,8 @@ export function MarkdownCodeBlock({
     // Control and invisible format characters (bidi overrides, zero-width) can
     // make the rendered command differ from what the terminal would receive.
     !/[\p{Cc}\p{Cf}]/u.test(code.slice(0, -1));
+  const canRunSudo =
+    canRun && onRunSudoCommand !== undefined && parseSimpleSudoCommand(command) !== null;
 
   const handleCopy = () => copyToClipboard(code.endsWith("\n") ? code.slice(0, -1) : code);
 
@@ -265,6 +271,22 @@ export function MarkdownCodeBlock({
               }
             >
               <PlayIcon className="size-3" />
+            </SharedTooltipTrigger>
+          ) : null}
+          {canRunSudo ? (
+            <SharedTooltipTrigger
+              label={gt`Run with Touch ID`}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  onClick={() => onRunSudoCommand(command)}
+                  aria-label={gt`Run with Touch ID`}
+                />
+              }
+            >
+              <FingerprintIcon className="size-3" />
             </SharedTooltipTrigger>
           ) : null}
           {viewToggle}

@@ -54,7 +54,7 @@ function parseHostname(url: string): string | null {
   }
 }
 
-function firstSshTarget(routes: ReadonlyArray<ConnectionRoute>) {
+export function firstSshTarget(routes: ReadonlyArray<ConnectionRoute>) {
   for (const route of routes) {
     const profile = Option.getOrNull(route.profile);
     if (profile?._tag === "SshConnectionProfile" && profile.target.alias.length > 0) {
@@ -123,7 +123,7 @@ function remoteOpenStatesEqual(previous: RemoteOpenState, next: RemoteOpenState)
 }
 
 // Config pushes recreate presentations; preserve equal resolutions to avoid re-rendering file links.
-const remoteOpenResolutionAtom = Atom.family((environmentId: EnvironmentId) =>
+export const remoteOpenResolutionAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): RemoteOpenResolution => {
     const presentation = get(environmentPresentations.presentationAtom(environmentId));
     const entry = presentation?.entry ?? null;

@@ -35,6 +35,12 @@ import {
   resolveSshPasswordPrompt,
 } from "./methods/sshEnvironment.ts";
 import {
+  getRemoteSudoStatus,
+  removeRemoteSudoCredential,
+  runRemoteSudoCommand,
+  saveRemoteSudoCredential,
+} from "./methods/remoteSudo.ts";
+import {
   checkForUpdate,
   downloadUpdate,
   getUpdateState,
@@ -161,6 +167,10 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(bootstrapSshBearerSession);
   yield* ipc.handle(fetchSshSessionState);
   yield* ipc.handle(resolveSshPasswordPrompt);
+  yield* ipc.handle(getRemoteSudoStatus);
+  yield* ipc.handle(saveRemoteSudoCredential);
+  yield* ipc.handle(removeRemoteSudoCredential);
+  yield* ipc.handle(runRemoteSudoCommand);
 
   yield* ipc.handle(getServerExposureState);
   yield* ipc.handle(setServerExposureMode);

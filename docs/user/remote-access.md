@@ -75,6 +75,19 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - Revoke unused SSH sessions in **Settings → Sharing & access** or `t3 auth session revoke <id>`.
 - If you open the T3 Code app on the host itself while a server started over SSH uses the host's default T3 home, the app stops that server and uses the home, and the SSH environment reconnects to the app's server. This interrupts work running on that server. A server from a newer T3 Code version is left running, and the app explains how to stop it.
 
+### Approve sudo with Touch ID (macOS)
+
+When an agent suggests a plain `sudo` command for a remote environment, click the fingerprint button on its code block to run it on the host without opening a terminal. The first time, enter the sudo password for that host. After that, each command only needs Touch ID.
+
+- **Where the password is**: Encrypted with this Mac's Keychain and kept on this Mac. It does not sync to iCloud, and T3 Code never shows it to agents. When you approve a command, T3 Code sends the password over SSH only if `sudo` asks for it, and does not store it on the host.
+- **Which commands**: One `sudo` command on one line. Commands with pipes, redirects, `&&`, variables or wildcards, and options that open a root shell such as `sudo -i`, only offer **Run in terminal**.
+- **Where they run**: In your home folder on the host, not the project folder, so use full paths. Commands cannot ask questions, so add options such as `-y`.
+- **Which environments**: Any environment this Mac can reach over SSH: one you added with **SSH**, or one paired over Tailscale or your local network whose host runs an SSH server.
+- **Sign-in**: The host must accept an SSH key or an open `ControlMaster` session, because these commands cannot ask for an SSH password. The Mac must already know the host's key: if it does not, run `ssh <host>` once in a terminal.
+- **When `sudo` asks for no password**: With a `NOPASSWD` rule or a recent `sudo` sign-in, the command runs and T3 Code never sends the password.
+
+To add, replace or remove a saved password, open **Settings → Environments**, then the environment's **More actions** menu → **Touch ID for sudo…**. Removing the environment from this device also removes its password. For an environment you did not add with **SSH**, remove it while it is connected.
+
 ## Browser on a remote environment
 
 Browser tabs belong to the host environment so you and your agents share them from any device.

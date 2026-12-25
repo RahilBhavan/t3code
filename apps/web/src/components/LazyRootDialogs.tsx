@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { DialogWindow } from "./DialogWindow";
+import { closeRemoteSudoDialog, useRemoteSudoRequest } from "../remoteSudo";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
 
 const LazyCustomSnoozeDialog = lazy(() =>
@@ -12,6 +13,9 @@ const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
     default: module.UseInAnotherAppDialog,
   })),
+);
+const LazyRemoteSudoDialog = lazy(() =>
+  import("./desktop/RemoteSudoDialog").then((module) => ({ default: module.RemoteSudoDialog })),
 );
 
 export function CustomSnoozeDialogHost() {
@@ -23,6 +27,20 @@ export function CustomSnoozeDialogHost() {
     <DialogWindow onWindowClosed={() => finishCustomSnooze(null)}>
       <Suspense fallback={null}>
         <LazyCustomSnoozeDialog />
+      </Suspense>
+    </DialogWindow>
+  );
+}
+
+/** Hosted at the root: a chat row unmounts when it scrolls away, and would drop a running command. */
+export function RemoteSudoDialogHost() {
+  const request = useRemoteSudoRequest((state) => state.request);
+  if (request === null) return null;
+  const close = () => closeRemoteSudoDialog(request);
+  return (
+    <DialogWindow key={request.key} onWindowClosed={close}>
+      <Suspense fallback={null}>
+        <LazyRemoteSudoDialog request={request} onClose={close} />
       </Suspense>
     </DialogWindow>
   );
