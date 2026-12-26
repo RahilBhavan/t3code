@@ -126,20 +126,30 @@ export function parseSimpleSudoCommand(command: string): readonly string[] | nul
 // `'a\'` would leave the quote open there; a quote or backslash goes outside the quotes instead.
 const quotePosix = (value: string) => `'${value.replace(/['\\]/gu, (char) => `'\\${char}'`)}'`;
 
-// The first sudo runs nothing and reads the password. Only then does the command start, without
-// access to the password's stdin: it could print the prompt itself and read the answer.
+// The first sudo runs nothing and reads the password. Then the shell drops that stdin and prints the
+// ready marker, and only after it does the command start: it could print the prompt itself.
 // `sh` must outlive the first sudo, because sudo remembers the sign-in by parent process.
-const REMOTE_SUDO_SCRIPT = 'sudo -S -p "$0" -v || exit; sudo -n "$@" </dev/null; exit $?';
+const REMOTE_SUDO_SCRIPT =
+  'sudo -S -p "$0" -v || exit; exec </dev/null; printf %s "$1" >&2; shift; sudo -n "$@"; exit $?';
 
-/**
- * The remote command line for parsed arguments. sudo prints `promptSentinel` on stderr when it
- * wants the password on stdin. sudo expands `%` in a prompt, so the sentinel must not contain it.
- */
-export function formatRemoteSudoCommand(args: readonly string[], promptSentinel: string): string {
+export interface RemoteSudoMarkers {
+  /** Printed on stderr when sudo wants the password on stdin. sudo expands `%` in it. */
+  readonly prompt: string;
+  /** Printed on stderr before the command starts. A prompt after it is not sudo's. */
+  readonly ready: string;
+}
+
+/** The remote command line for parsed arguments. */
+export function formatRemoteSudoCommand(
+  args: readonly string[],
+  markers: RemoteSudoMarkers,
+): string {
   const { prefix, command } = splitSudoPrefix(args) ?? { prefix: [], command: args };
   return [
     "sh -c",
-    ...[REMOTE_SUDO_SCRIPT, promptSentinel, ...prefix, "--", ...command].map(quotePosix),
+    ...[REMOTE_SUDO_SCRIPT, markers.prompt, markers.ready, ...prefix, "--", ...command].map(
+      quotePosix,
+    ),
   ].join(" ");
 }
 

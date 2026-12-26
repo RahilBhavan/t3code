@@ -117,6 +117,8 @@ export function RemoteSudoDialog({
     if (next.status === "not_configured") {
       setHasPassword(false);
       setAddress(next.address ?? address);
+      // An error here means a password is still saved, but can no longer be used.
+      setHasOutdated(next.error !== undefined);
     }
     if (next.status === "wrong_password") {
       setReplacing(true);

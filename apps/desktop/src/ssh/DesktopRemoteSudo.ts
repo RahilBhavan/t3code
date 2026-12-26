@@ -12,6 +12,7 @@ import {
   formatDisplaySudoCommand,
   formatRemoteSudoCommand,
   parseSimpleSudoCommand,
+  type RemoteSudoMarkers,
   scrubSecretFromOutput,
 } from "@t3tools/shared/remoteSudo";
 import { buildSshHostSpecEffect, parseSshResolveOutput } from "@t3tools/ssh/command";
@@ -119,11 +120,11 @@ const capture = <E>(stream: Stream.Stream<string, E>, output: CapturedOutput) =>
     ),
   );
 
-/** Runs `onFound` once, when `needle` has arrived. It may be split across chunks. */
-const onFirst = <E>(
+/** Runs `onFound` once, with whichever marker arrives first. It may be split across chunks. */
+const onFirstMarker = <E>(
   stream: Stream.Stream<string, E>,
-  needle: string,
-  onFound: Effect.Effect<unknown>,
+  markers: RemoteSudoMarkers,
+  onFound: (marker: keyof RemoteSudoMarkers) => Effect.Effect<unknown>,
 ) => {
   let recent = "";
   let found = false;
@@ -131,18 +132,28 @@ const onFirst = <E>(
     Stream.tap((chunk) => {
       if (found) return Effect.void;
       recent += chunk;
-      found = recent.includes(needle);
-      recent = recent.slice(1 - needle.length);
-      return found ? onFound : Effect.void;
+      const prompt = recent.indexOf(markers.prompt);
+      const ready = recent.indexOf(markers.ready);
+      found = prompt !== -1 || ready !== -1;
+      recent = recent.slice(1 - Math.max(markers.prompt.length, markers.ready.length));
+      if (!found) return Effect.void;
+      return onFound(prompt !== -1 && (ready === -1 || prompt < ready) ? "prompt" : "ready");
     }),
   );
 };
 
-function safeOutput(output: CapturedOutput, password: string, promptSentinel: string): string {
-  const scrubbed = scrubSecretFromOutput(output.text.replaceAll(promptSentinel, ""), password);
+function safeOutput(
+  output: CapturedOutput,
+  password: string,
+  { prompt, ready }: RemoteSudoMarkers,
+): string {
+  const scrubbed = scrubSecretFromOutput(
+    output.text.replaceAll(prompt, "").replaceAll(ready, ""),
+    password,
+  );
   if (!output.truncated) return scrubbed;
-  // The cut can fall inside the password or the sentinel, which the scrub would then miss.
-  const unsafe = Math.max(password.length, promptSentinel.length);
+  // The cut can fall inside the password or a marker, which the scrub would then miss.
+  const unsafe = Math.max(password.length, prompt.length, ready.length);
   return `${scrubbed.slice(0, Math.max(0, scrubbed.length - unsafe))}\n[truncated]`;
 }
 
@@ -211,7 +222,7 @@ const make = Effect.gen(function* () {
       endpoint: Endpoint,
       args: readonly string[],
       password: Redacted.Redacted<string>,
-      promptSentinel: string,
+      markers: RemoteSudoMarkers,
       stdout: CapturedOutput,
       stderr: CapturedOutput,
     ) {
@@ -270,7 +281,7 @@ const make = Effect.gen(function* () {
             "-T",
             "--",
             hostSpec,
-            formatRemoteSudoCommand(args, promptSentinel),
+            formatRemoteSudoCommand(args, markers),
           ],
           {
             extendEnv: true,
@@ -283,10 +294,8 @@ const make = Effect.gen(function* () {
         [
           capture(child.stdout.pipe(Stream.decodeText()), stdout),
           capture(
-            onFirst(
-              child.stderr.pipe(Stream.decodeText()),
-              promptSentinel,
-              Deferred.succeed(prompted, true),
+            onFirstMarker(child.stderr.pipe(Stream.decodeText()), markers, (marker) =>
+              Deferred.succeed(prompted, marker === "prompt"),
             ),
             stderr,
           ),
@@ -381,20 +390,23 @@ const make = Effect.gen(function* () {
 
       const stdout: CapturedOutput = { text: "", truncated: false };
       const stderr: CapturedOutput = { text: "", truncated: false };
-      const promptSentinel = `__t3_sudo_prompt_${Hex.encode(yield* random.randomBytes(16))}__`;
+      const markers: RemoteSudoMarkers = {
+        prompt: `__t3_sudo_prompt_${Hex.encode(yield* random.randomBytes(16))}__`,
+        ready: `__t3_sudo_ready_${Hex.encode(yield* random.randomBytes(16))}__`,
+      };
       const exitCode = yield* runOverSsh(
         target,
         endpoint,
         args,
         password.value,
-        promptSentinel,
+        markers,
         stdout,
         stderr,
       ).pipe(Effect.result);
       const secret = Redacted.value(password.value);
       const output = {
-        stdout: safeOutput(stdout, secret, promptSentinel),
-        stderr: safeOutput(stderr, secret, promptSentinel),
+        stdout: safeOutput(stdout, secret, markers),
+        stderr: safeOutput(stderr, secret, markers),
       };
       if (exitCode._tag === "Failure") {
         return yield* finish({
@@ -412,8 +424,9 @@ const make = Effect.gen(function* () {
           ),
         });
       }
-      // sudo asks again only after it rejects the first answer.
-      const rejected = exitCode.success.value !== 0 && stderr.text.split(promptSentinel).length > 2;
+      // sudo asks again only after it rejects the first answer, and then never gets ready.
+      const rejected =
+        !stderr.text.includes(markers.ready) && stderr.text.split(markers.prompt).length > 2;
       return yield* finish({
         status: rejected ? "wrong_password" : "completed",
         ...output,

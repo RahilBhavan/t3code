@@ -85,7 +85,7 @@ When an agent suggests a plain `sudo` command for a remote environment, click th
 - **Where they run**: In your home folder on the host, not the project folder, so use full paths. Commands cannot ask questions or read input, so add options such as `-y`.
 - **Which environments**: Any environment this Mac can reach over SSH: one you added with **SSH**, or one paired over Tailscale or your local network whose host runs an SSH server.
 - **Sign-in**: The host must accept an SSH key, because these commands cannot ask for an SSH password. They do not use a shared `ControlMaster` connection, and they turn off agent and port forwarding. The Mac must already know the host's key: if it does not, run `ssh <host>` once in a terminal.
-- **When `sudo` asks for no password**: With a `NOPASSWD` rule or a recent `sudo` sign-in, the command runs and T3 Code never sends the password. A host set to forget each sign-in at once (`timestamp_timeout=0`) cannot use Touch ID.
+- **When `sudo` asks for no password**: If all your `sudo` rules on the host are `NOPASSWD`, the command runs and T3 Code never sends the password. If only some are, `sudo` still asks for it before every command. A host set to forget each sign-in at once (`timestamp_timeout=0`) cannot use Touch ID.
 
 To add, replace or remove a saved password, open **Settings → Environments**, then the environment's **More actions** menu → **Touch ID for sudo…**. Removing the environment from this device also removes its password.
 

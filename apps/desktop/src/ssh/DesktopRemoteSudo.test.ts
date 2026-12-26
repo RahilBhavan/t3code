@@ -34,7 +34,7 @@ const setup = Effect.fnUntraced(function* (
   options: {
     readonly approve?: boolean;
     readonly stdout?: string;
-    readonly stderr?: (promptSentinel: string) => readonly string[];
+    readonly stderr?: (prompt: string, ready: string) => readonly string[];
     /** Whether the command runs until its stdin ends, rather than exiting by itself. */
     readonly readsStdin?: boolean;
   } = {},
@@ -75,7 +75,9 @@ const setup = Effect.fnUntraced(function* (
       };
       assert.isTrue(stdin.endOnDone);
       const args = command.args.map((arg) => (Redacted.isRedacted(arg) ? "<redacted>" : arg));
-      const promptSentinel = / '(__t3_sudo_prompt_[^']+)'/u.exec(args.at(-1)!)![1]!;
+      const [, prompt, ready] = / '(__t3_sudo_prompt_[^']+)' '(__t3_sudo_ready_[^']+)'/u.exec(
+        args.at(-1)!,
+      )!;
       const written: string[] = [];
       spawned.push({ command: command.command, args, stdin: written });
       const stdinEnd = yield* stdin.stream.pipe(
@@ -96,7 +98,7 @@ const setup = Effect.fnUntraced(function* (
         stdin: Sink.drain,
         stdout: Stream.make(encode(options.stdout ?? "")),
         stderr: Stream.fromIterable(
-          (options.stderr ?? ((prompt) => [prompt]))(promptSentinel).map(encode),
+          (options.stderr ?? ((asked) => [asked]))(prompt!, ready!).map(encode),
         ),
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -172,7 +174,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       assert.deepStrictEqual(ssh.args.slice(-4, -1), ["-T", "--", "dana@mini"]);
       assert.match(
         ssh.args.at(-1)!,
-        /^sh -c 'sudo .*' '__t3_sudo_prompt_[0-9a-f]{32}__' '--' 'apt-get' 'update'$/u,
+        /^sh -c 'sudo .*' '__t3_sudo_prompt_[0-9a-f]{32}__' '__t3_sudo_ready_[0-9a-f]{32}__' '--' 'apt-get' 'update'$/u,
       );
       assert.includeMembers(ssh.args.slice(), [
         "BatchMode=yes",
@@ -213,21 +215,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
     }),
   );
 
-  it.effect("never sends the password when sudo exits without asking for it", () =>
+  it.effect("never sends the password to a prompt printed after the command starts", () =>
     Effect.gen(function* () {
       const { remoteSudo, spawned } = yield* setup({
-        readsStdin: false,
-        stdout: "done\n",
-        stderr: () => ["__t3_sudo_prompt_not_this_run__\n"],
+        // sudo needed no password; the command prints the prompt itself, in the same chunk or later.
+        stderr: (prompt, ready) => [`${ready}${prompt}`, prompt, "done\n"],
       });
       yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
       const result = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });
-      assert.deepInclude(result, {
-        status: "completed",
-        exitCode: 3,
-        stdout: "done\n",
-        stderr: "__t3_sudo_prompt_not_this_run__\n",
-      });
+      assert.deepInclude(result, { status: "completed", exitCode: 3, stderr: "done\n" });
       assert.deepStrictEqual(spawned[0]!.stdin, []);
     }),
   );
