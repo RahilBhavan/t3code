@@ -5945,7 +5945,7 @@
   "eed403dfe3806463": "O T3 Code não conseguiu verificar o Touch ID neste Mac.",
   "e1f0e9bf68c3b90f": "O Touch ID não está disponível neste Mac.",
   "bd1fa807523c6d99": "Não foi possível executar o comando.",
-  "e89157c67c76f8f1": "O sudo não aceitou esta senha. Digite-a novamente.",
+  "cb891446b6c96ad7": "O sudo pediu novamente. Confira a senha ou use o terminal para autenticação multifator.",
   "1b9a64edf7e1d9c5": "O Touch ID foi cancelado. Nada foi executado.",
   "181b132948e46568": "Não foi possível salvar a senha.",
   "d8479091e37723ed": "Não foi possível remover a senha.",
@@ -12010,10 +12010,10 @@
   "c7833cf9956f8ca1": "Executando…",
   "1cfcc2e69149b35d": "Usar o Touch ID",
   "7b4c9cbc7a0e51d6": "O comando não exibiu nenhuma saída.",
-  "0cc32345819c47ad": [
-    "Salve uma vez a senha do sudo de ",
+  "c71988367f5d82a0": [
+    "Este Mac criptografa a senha do sudo de ",
     { "i": 1, "v": "v" },
-    " e depois aprove cada comando com o Touch ID. A senha é criptografada com as Chaves deste Mac, fica neste Mac e não é sincronizada com o iCloud. O T3 Code nunca a coloca no chat. Quando você aprova um comando, o T3 Code a envia por SSH ao sudo e não a armazena no host."
+    " com as Chaves. Depois que você aprova um comando, o T3 envia a senha por SSH se o sudo solicitar. Use apenas com hosts e agentes confiáveis. Programas executados na sua conta remota podem ler a senha durante a transferência no host."
   ],
   "93832c2d6b613cf0": ["A senha do sudo de ", { "i": 1, "v": "v" }, " está salva neste Mac."],
   "deb2874d5777bb83": "É executado na sua pasta pessoal no host, não na pasta do projeto.",

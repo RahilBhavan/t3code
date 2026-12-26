@@ -33,6 +33,7 @@ const decode = (value: Uint8Array) => new TextDecoder().decode(value);
 const setup = Effect.fnUntraced(function* (
   options: {
     readonly approve?: boolean;
+    readonly onPrompt?: () => void;
     readonly stdout?: string;
     readonly stderr?: (prompt: string, ready: string) => readonly string[];
     /** Whether the command runs until its stdin ends, rather than exiting by itself. */
@@ -98,7 +99,7 @@ const setup = Effect.fnUntraced(function* (
         stdin: Sink.drain,
         stdout: Stream.make(encode(options.stdout ?? "")),
         stderr: Stream.fromIterable(
-          (options.stderr ?? ((asked) => [asked]))(prompt!, ready!).map(encode),
+          (options.stderr ?? ((asked, ready) => [asked, ready]))(prompt!, ready!).map(encode),
         ),
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -122,6 +123,7 @@ const setup = Effect.fnUntraced(function* (
           prompt: (reason) =>
             Effect.sync(() => {
               events.push(`touch-id: ${reason}`);
+              options.onPrompt?.();
               return options.approve ?? true;
             }),
         }),
@@ -152,11 +154,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       const { remoteSudo, events, spawned, userData } = yield* setup({
         stdout: `got ${PASSWORD}\n`,
         // Split across chunks, as a pipe may deliver it.
-        stderr: (prompt) => [
+        stderr: (prompt, ready) => [
           `lecture\n${prompt.slice(0, 9)}`,
           prompt.slice(9),
           "echo hunter2-",
           "secret\n",
+          ready.slice(0, 6),
+          ready.slice(6),
         ],
       });
       yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
@@ -178,6 +182,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       );
       assert.includeMembers(ssh.args.slice(), [
         "BatchMode=yes",
+        "ForkAfterAuthentication=no",
+        "SessionType=default",
+        "StdinNull=no",
+        "PermitLocalCommand=no",
         "ConnectTimeout=10",
         "StrictHostKeyChecking=yes",
         "2222",
@@ -279,6 +287,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
     }),
   );
 
+  it.effect("does not claim a damaged file was cleared and drops obsolete routes on save", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { remoteSudo, userData } = yield* setup();
+      const file = `${userData}/remote-sudo-credentials.json`;
+      yield* fs.writeFileString(file, "{");
+      const result = yield* Effect.result(remoteSudo.removeCredential(HOST.environmentId));
+      assert.strictEqual(result._tag, "Failure");
+      yield* fs.writeFileString(
+        file,
+        JSON.stringify({
+          version: 1,
+          credentials: { old: { destination: "synthetic-proxy-route", encryptedPassword: "old" } },
+        }),
+      );
+      yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
+      assert.notInclude(yield* fs.readFileString(file), "synthetic-proxy-route");
+      assert.isTrue((yield* remoteSudo.getStatus(HOST)).hasSavedPassword);
+    }),
+  );
+
+  it.effect("hides proxy secrets and rejects relabelled credentials", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { remoteSudo, userData, ssh, spawned, events } = yield* setup();
+      const file = `${userData}/remote-sudo-credentials.json`;
+      ssh.route = "proxycommand proxy --token synthetic-proxy-token\n";
+      yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
+      const original = yield* fileSystem.readFileString(file);
+      assert.notInclude(original, "synthetic-proxy-token");
+      const other = { ...HOST, environmentId: EnvironmentId.make("other") };
+      yield* fileSystem.writeFileString(file, original.replace('"mini"', '"other"'));
+      const renamed = yield* remoteSudo.run({ ...other, command: "sudo ls" });
+      assert.strictEqual(renamed.status, "not_configured");
+
+      ssh.route = "";
+      yield* fileSystem.writeFileString(file, original);
+      yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
+      const updated = yield* fileSystem.readFileString(file);
+      const destination = /"destination":"[0-9a-f]{64}"/u;
+      yield* fileSystem.writeFileString(
+        file,
+        original.replace(destination, updated.match(destination)![0]),
+      );
+      const redirected = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });
+      assert.strictEqual(redirected.status, "not_configured");
+      assert.lengthOf(
+        events.filter((event) => event === "decrypt"),
+        2,
+      );
+      assert.deepStrictEqual(spawned, []);
+    }),
+  );
+
   it.effect("keeps the password when the alias now leads to another machine", () =>
     Effect.gen(function* () {
       const { remoteSudo, events, spawned, ssh } = yield* setup();
@@ -304,6 +366,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       assert.strictEqual(saved._tag, "DesktopRemoteSudoAddressChangedError");
       assert.deepStrictEqual(events, []);
       assert.deepStrictEqual(spawned, []);
+    }),
+  );
+
+  it.effect("rechecks the route before decrypting if SSH settings changed during Touch ID", () =>
+    Effect.gen(function* () {
+      const { remoteSudo, events, ssh } = yield* setup({
+        onPrompt: () => {
+          ssh.route = "hostkeyalias another-host\n";
+        },
+      });
+      yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
+      const result = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });
+      assert.strictEqual(result.status, "error");
+      assert.deepStrictEqual(events, ["touch-id: run sudo ls on dana@mini.local:2222"]);
     }),
   );
 
@@ -340,7 +416,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       assert.strictEqual((yield* run).status, "error");
       assert.strictEqual(spawned.length, 1);
       yield* TestClock.adjust("60 seconds");
-      assert.strictEqual((yield* Fiber.join(first)).status, "completed");
+      assert.deepInclude(yield* Fiber.join(first), { status: "error", exitCode: null });
+      assert.deepStrictEqual(spawned[0]!.stdin, []);
     }),
   );
 

@@ -75,6 +75,11 @@ export class DesktopRemoteSudoStore extends Context.Service<
   }
 >()("@t3tools/desktop/ssh/DesktopRemoteSudoStore") {}
 
+// Bind the password to its owner inside the encrypted value. Both fields outside it are
+// editable, and the previous single-line password format must never match this prefix.
+const credentialPrefix = (environmentId: EnvironmentId, destination: string) =>
+  `${JSON.stringify([environmentId, destination])}\n`;
+
 const make = Effect.gen(function* () {
   const appIdentity = yield* DesktopAppIdentity.DesktopAppIdentity;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
@@ -88,7 +93,9 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => new DesktopRemoteSudoStoreError({ operation: "locate", cause })),
   );
 
-  const readDocument = Effect.fn("desktop.remoteSudoStore.readDocument")(function* () {
+  const readDocument = Effect.fn("desktop.remoteSudoStore.readDocument")(function* (
+    forRemoval = false,
+  ) {
     const raw = yield* fileSystem.readFileString(yield* documentPath).pipe(
       Effect.asSome,
       Effect.catchIf(
@@ -98,7 +105,19 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new DesktopRemoteSudoStoreError({ operation: "read", cause })),
     );
     if (Option.isNone(raw)) return EMPTY_DOCUMENT;
-    // Passwords can be typed again, so a damaged file must not block saving new ones.
+    // A damaged file can be replaced by a new save, but never report a successful
+    // removal when we could not determine whether the entry was present.
+    if (forRemoval) {
+      return yield* decodeCredentialDocument(raw.value).pipe(
+        Effect.mapError(
+          () =>
+            new DesktopRemoteSudoStoreError({
+              operation: "read",
+              cause: "Invalid credential file",
+            }),
+        ),
+      );
+    }
     return yield* decodeCredentialDocument(raw.value).pipe(
       Effect.catch(() =>
         Effect.logWarning("Ignored an unreadable remote sudo credential file.").pipe(
@@ -114,7 +133,14 @@ const make = Effect.gen(function* () {
     const filePath = yield* documentPath;
     const temporaryPath = `${filePath}.tmp`;
     yield* Effect.gen(function* () {
-      const encoded = yield* encodeCredentialDocument(document);
+      // Older test builds stored SSH command lines here. Those passwords lack the
+      // encrypted binding and cannot be reused. Drop stale entries on the next write.
+      const credentials = Object.fromEntries(
+        Object.entries(document.credentials).filter(([, entry]) =>
+          /^[a-f0-9]{64}$/u.test(entry.destination),
+        ),
+      );
+      const encoded = yield* encodeCredentialDocument({ ...document, credentials });
       yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
       yield* fileSystem.writeFileString(temporaryPath, `${encoded}\n`, { mode: 0o600 });
       yield* fileSystem.rename(temporaryPath, filePath);
@@ -137,7 +163,7 @@ const make = Effect.gen(function* () {
           return yield* new DesktopRemoteSudoEncryptionUnavailableError();
         }
         const encrypted = yield* safeStorage
-          .encryptString(Redacted.value(password))
+          .encryptString(credentialPrefix(environmentId, destination) + Redacted.value(password))
           .pipe(Effect.mapError(encryptError));
         const { credentials } = yield* readDocument();
         yield* writeDocument({
@@ -152,7 +178,7 @@ const make = Effect.gen(function* () {
     ),
     removeCredential: Effect.fn("desktop.remoteSudoStore.removeCredential")(
       function* (environmentId) {
-        const { credentials } = yield* readDocument();
+        const { credentials } = yield* readDocument(true);
         const { [environmentId]: removed, ...rest } = credentials;
         if (removed === undefined) return false;
         yield* writeDocument({ version: 1, credentials: rest });
@@ -165,11 +191,16 @@ const make = Effect.gen(function* () {
         const { credentials } = yield* readDocument();
         const saved = credentials[environmentId];
         if (saved === undefined || saved.destination !== destination) return Option.none();
-        return yield* Effect.fromResult(Base64.decode(saved.encryptedPassword)).pipe(
+        const decrypted = yield* Effect.fromResult(Base64.decode(saved.encryptedPassword)).pipe(
           Effect.flatMap((encrypted) => safeStorage.decryptString(encrypted)),
-          Effect.map((password) => Redacted.make(password)),
           Effect.option,
         );
+        const prefix = credentialPrefix(environmentId, destination);
+        if (Option.isNone(decrypted) || !decrypted.value.startsWith(prefix)) return Option.none();
+        const password = decrypted.value.slice(prefix.length);
+        return password.length === 0 || /[\r\n\0]/u.test(password)
+          ? Option.none()
+          : Option.some(Redacted.make(password));
       },
     ),
   });

@@ -6525,7 +6525,7 @@
   "eed403dfe3806463": "T3 Code nie mogło sprawdzić Touch ID na tym Macu.",
   "e1f0e9bf68c3b90f": "Touch ID nie jest dostępne na tym Macu.",
   "bd1fa807523c6d99": "Nie udało się uruchomić polecenia.",
-  "e89157c67c76f8f1": "sudo nie przyjęło tego hasła. Wpisz je ponownie.",
+  "cb891446b6c96ad7": "sudo ponownie prosi o uwierzytelnienie. Sprawdź hasło lub użyj terminala do uwierzytelniania wieloskładnikowego.",
   "1b9a64edf7e1d9c5": "Anulowano Touch ID. Nic nie uruchomiono.",
   "181b132948e46568": "Nie udało się zapisać hasła.",
   "d8479091e37723ed": "Nie udało się usunąć hasła.",
@@ -12778,10 +12778,10 @@
   "c7833cf9956f8ca1": "Uruchamianie…",
   "1cfcc2e69149b35d": "Użyj Touch ID",
   "7b4c9cbc7a0e51d6": "Polecenie nic nie wypisało.",
-  "0cc32345819c47ad": [
-    "Zapisz raz hasło sudo dla ",
+  "c71988367f5d82a0": [
+    "Ten Mac szyfruje hasło sudo dla ",
     { "i": 1, "v": "v" },
-    ", a potem zatwierdzaj każde polecenie za pomocą Touch ID. Hasło jest szyfrowane przy użyciu pęku kluczy tego Maca, pozostaje na tym Macu i nie synchronizuje się z iCloud. T3 Code nigdy nie umieszcza go na czacie. Gdy zatwierdzisz polecenie, T3 Code wysyła hasło przez SSH do sudo i nie zapisuje go na hoście."
+    " za pomocą pęku kluczy. Po zatwierdzeniu polecenia T3 wysyła hasło przez SSH na żądanie sudo. Używaj tej funkcji tylko z zaufanymi hostami i agentami. Programy działające na Twoim koncie zdalnym mogą odczytać hasło podczas przekazywania go na hoście."
   ],
   "93832c2d6b613cf0": ["Hasło sudo dla ", { "i": 1, "v": "v" }, " jest zapisane na tym Macu."],
   "deb2874d5777bb83": "Działa w Twoim folderze domowym na hoście, a nie w folderze projektu.",

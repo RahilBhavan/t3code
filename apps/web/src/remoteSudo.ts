@@ -29,7 +29,9 @@ export interface RemoteSudoRequest {
   readonly status: Promise<DesktopRemoteSudoStatus | null>;
 }
 
-const sameHost = (left: RemoteSudoHost, right: RemoteSudoHost) =>
+export const sameRemoteSudoHost = (left: RemoteSudoHost, right: RemoteSudoHost | null) =>
+  right !== null &&
+  left.environmentId === right.environmentId &&
   left.label === right.label &&
   left.target.alias === right.target.alias &&
   left.target.hostname === right.target.hostname &&
@@ -54,7 +56,7 @@ export function resolveRemoteSudoTarget(
 }
 
 // Config pushes recreate presentations; an equal host must not re-render every code block.
-const remoteSudoHostAtom = Atom.family((environmentId: EnvironmentId) =>
+export const remoteSudoHostAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): RemoteSudoHost | null => {
     if (remoteSudoBridge() === undefined) return null;
     const presentation = get(environmentPresentations.presentationAtom(environmentId));
@@ -70,7 +72,9 @@ const remoteSudoHostAtom = Atom.family((environmentId: EnvironmentId) =>
       target,
     };
     const previous = get.self<RemoteSudoHost | null>();
-    return previous._tag === "Some" && previous.value !== null && sameHost(previous.value, next)
+    return previous._tag === "Some" &&
+      previous.value !== null &&
+      sameRemoteSudoHost(previous.value, next)
       ? previous.value
       : next;
   }).pipe(Atom.withLabel(`remote-sudo-host:${environmentId}`)),

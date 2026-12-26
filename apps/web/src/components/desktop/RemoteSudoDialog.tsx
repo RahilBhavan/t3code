@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { DesktopRemoteSudoRunResult } from "@t3tools/contracts/ipc";
 import { formatDisplaySudoCommand, parseSimpleSudoCommand } from "@t3tools/shared/remoteSudo";
@@ -7,7 +8,12 @@ import { CheckIcon, CopyIcon, FingerprintIcon } from "lucide-react";
 import { use, useId, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { isRemoteSudoRequestOpen, type RemoteSudoRequest } from "../../remoteSudo";
+import {
+  isRemoteSudoRequestOpen,
+  remoteSudoHostAtom,
+  sameRemoteSudoHost,
+  type RemoteSudoRequest,
+} from "../../remoteSudo";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -71,6 +77,7 @@ export function RemoteSudoDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const registry = use(RegistryContext);
   const { host, command } = request;
   const { environmentId, target } = host;
   const args = command === null ? null : parseSimpleSudoCommand(command);
@@ -97,7 +104,17 @@ export function RemoteSudoDialog({
         : (status.reason ?? gt`Touch ID is not available on this Mac.`);
   const settingUp = unavailable === null && (!hasPassword || replacing);
 
+  // The dialog outlives its chat row. Recheck the route at each IPC boundary, including
+  // between saving the password and asking for Touch ID.
+  const stillCurrent = () => {
+    if (!isRemoteSudoRequestOpen(request)) return false;
+    if (sameRemoteSudoHost(host, registry.get(remoteSudoHostAtom(environmentId)))) return true;
+    onClose();
+    return false;
+  };
+
   const run = async (sudoCommand: string) => {
+    if (!stillCurrent()) return;
     setBusy("running");
     setError(null);
     setResult(null);
@@ -122,13 +139,17 @@ export function RemoteSudoDialog({
     }
     if (next.status === "wrong_password") {
       setReplacing(true);
-      setError(gt`sudo did not accept this password. Enter it again.`);
+      setError(
+        gt`sudo asked again. Check your password or use the terminal for multi-factor authentication.`,
+      );
     } else if (next.status === "cancelled") setError(gt`Touch ID was cancelled. Nothing ran.`);
     else if (next.status !== "completed") setError(next.error ?? null);
     if (next.status === "completed" || next.stdout !== "" || next.stderr !== "") setResult(next);
   };
 
   const save = async () => {
+    if (!stillCurrent()) return;
+    setPassword("");
     setBusy("saving");
     setError(null);
     const saved = await settlePromise(async () =>
@@ -139,7 +160,6 @@ export function RemoteSudoDialog({
         password,
       }),
     );
-    setPassword("");
     setBusy(null);
     if (!AsyncResult.isSuccess(saved) || saved.value?.saved !== true) {
       setError(gt`The password could not be saved.`);
@@ -148,11 +168,12 @@ export function RemoteSudoDialog({
     setHasPassword(true);
     setHasOutdated(false);
     setReplacing(false);
-    // Closing the dialog while the password was saved also cancels the command.
-    if (command !== null && isRemoteSudoRequestOpen(request)) await run(command);
+    if (command !== null) await run(command);
   };
 
   const remove = async () => {
+    if (!stillCurrent()) return;
+    setPassword("");
     setBusy("removing");
     setError(null);
     const removed = await settlePromise(async () =>
@@ -187,10 +208,10 @@ export function RemoteSudoDialog({
           {settingUp ? (
             <DialogDescription>
               <T>
-                Save the sudo password for <Var>{host.label}</Var> once, then approve each command
-                with Touch ID. The password is encrypted with this Mac's Keychain, stays on this Mac
-                and does not sync to iCloud. T3 Code never puts it in the chat. When you approve a
-                command, T3 Code sends it over SSH to sudo and does not store it on the host.
+                This Mac encrypts the sudo password for <Var>{host.label}</Var> with Keychain. After
+                you approve a command, T3 sends the password over SSH if sudo asks. Only use this
+                with a host and agents you trust. Programs running under your remote account can
+                read the password in transit on the host.
               </T>
             </DialogDescription>
           ) : command === null && hasPassword ? (

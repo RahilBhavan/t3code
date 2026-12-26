@@ -6172,7 +6172,7 @@
   "eed403dfe3806463": "T3 Code konnte Touch ID auf diesem Mac nicht prüfen.",
   "e1f0e9bf68c3b90f": "Touch ID ist auf diesem Mac nicht verfügbar.",
   "bd1fa807523c6d99": "Der Befehl konnte nicht ausgeführt werden.",
-  "e89157c67c76f8f1": "sudo hat dieses Passwort nicht akzeptiert. Gib es erneut ein.",
+  "cb891446b6c96ad7": "sudo fragt erneut. Prüfe dein Passwort oder verwende für die Mehrfaktor-Authentifizierung das Terminal.",
   "1b9a64edf7e1d9c5": "Touch ID wurde abgebrochen. Es wurde nichts ausgeführt.",
   "181b132948e46568": "Das Passwort konnte nicht gespeichert werden.",
   "d8479091e37723ed": "Das Passwort konnte nicht entfernt werden.",
@@ -12302,10 +12302,10 @@
   "c7833cf9956f8ca1": "Wird ausgeführt…",
   "1cfcc2e69149b35d": "Touch ID verwenden",
   "7b4c9cbc7a0e51d6": "Der Befehl hat nichts ausgegeben.",
-  "0cc32345819c47ad": [
-    "Speichere das sudo-Passwort für ",
+  "c71988367f5d82a0": [
+    "Dieser Mac verschlüsselt das sudo-Passwort für ",
     { "i": 1, "v": "v" },
-    " einmal und bestätige danach jeden Befehl mit Touch ID. Das Passwort wird mit dem Schlüsselbund dieses Mac verschlüsselt, bleibt auf diesem Mac und wird nicht mit iCloud synchronisiert. T3 Code schreibt es nie in den Chat. Wenn du einen Befehl bestätigst, sendet T3 Code es über SSH an sudo und speichert es nicht auf dem Host."
+    " mit dem Schlüsselbund. Wenn du einen Befehl genehmigst, sendet T3 das Passwort auf Anfrage von sudo über SSH. Verwende diese Funktion nur mit vertrauenswürdigen Hosts und Agenten. Programme unter deinem Benutzerkonto auf dem Host können das Passwort bei der Übertragung lesen."
   ],
   "93832c2d6b613cf0": ["Das sudo-Passwort für ", { "i": 1, "v": "v" }, " ist auf diesem Mac gespeichert."],
   "deb2874d5777bb83": "Wird in deinem Home-Ordner auf dem Host ausgeführt, nicht im Projektordner.",

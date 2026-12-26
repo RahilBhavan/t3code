@@ -5477,7 +5477,7 @@
   "eed403dfe3806463": "T3 Code could not check Touch ID on this Mac.",
   "e1f0e9bf68c3b90f": "Touch ID is not available on this Mac.",
   "bd1fa807523c6d99": "The command could not run.",
-  "e89157c67c76f8f1": "sudo did not accept this password. Enter it again.",
+  "cb891446b6c96ad7": "sudo asked again. Check your password or use the terminal for multi-factor authentication.",
   "1b9a64edf7e1d9c5": "Touch ID was cancelled. Nothing ran.",
   "181b132948e46568": "The password could not be saved.",
   "d8479091e37723ed": "The password could not be removed.",
@@ -11518,11 +11518,7 @@
   "c7833cf9956f8ca1": "Running…",
   "1cfcc2e69149b35d": "Use Touch ID",
   "7b4c9cbc7a0e51d6": "The command printed no output.",
-  "0cc32345819c47ad": [
-    "Save the sudo password for ",
-    { "i": 1, "v": "v" },
-    " once, then approve each command with Touch ID. The password is encrypted with this Mac's Keychain, stays on this Mac and does not sync to iCloud. T3 Code never puts it in the chat. When you approve a command, T3 Code sends it over SSH to sudo and does not store it on the host."
-  ],
+  "c71988367f5d82a0": ["This Mac encrypts the sudo password for ", { "i": 1, "v": "v" }, " with Keychain. After you approve a command, T3 sends the password over SSH if sudo asks. Only use this with a host and agents you trust. Programs running under your remote account can read the password in transit on the host."],
   "93832c2d6b613cf0": ["The sudo password for ", { "i": 1, "v": "v" }, " is saved on this Mac."],
   "deb2874d5777bb83": "Runs in your home folder on the host, not in the project folder.",
   "7a480057bc37b409": "Sudo password",

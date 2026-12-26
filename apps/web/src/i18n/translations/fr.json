@@ -6026,7 +6026,7 @@
   "eed403dfe3806463": "T3 Code n’a pas pu vérifier Touch ID sur ce Mac.",
   "e1f0e9bf68c3b90f": "Touch ID n’est pas disponible sur ce Mac.",
   "bd1fa807523c6d99": "La commande n’a pas pu être exécutée.",
-  "e89157c67c76f8f1": "sudo n’a pas accepté ce mot de passe. Saisissez-le à nouveau.",
+  "cb891446b6c96ad7": "sudo a renouvelé sa demande. Vérifiez le mot de passe ou utilisez le terminal pour l’authentification multifacteur.",
   "1b9a64edf7e1d9c5": "Touch ID a été annulé. Rien n’a été exécuté.",
   "181b132948e46568": "Le mot de passe n’a pas pu être enregistré.",
   "d8479091e37723ed": "Le mot de passe n’a pas pu être supprimé.",
@@ -12111,10 +12111,10 @@
   "c7833cf9956f8ca1": "Exécution…",
   "1cfcc2e69149b35d": "Utiliser Touch ID",
   "7b4c9cbc7a0e51d6": "La commande n’a rien affiché.",
-  "0cc32345819c47ad": [
-    "Enregistrez une seule fois le mot de passe sudo de ",
+  "c71988367f5d82a0": [
+    "Ce Mac chiffre le mot de passe sudo de ",
     { "i": 1, "v": "v" },
-    ", puis approuvez chaque commande avec Touch ID. Le mot de passe est chiffré avec le trousseau de ce Mac, reste sur ce Mac et n’est pas synchronisé avec iCloud. T3 Code ne le met jamais dans le chat. Quand vous approuvez une commande, T3 Code l’envoie à sudo via SSH et ne le stocke pas sur l’hôte."
+    " avec le trousseau. Une fois la commande approuvée, T3 envoie le mot de passe via SSH si sudo le demande. Utilisez uniquement des hôtes et des agents de confiance. Les programmes exécutés sous votre compte distant peuvent lire le mot de passe lors de sa transmission sur l’hôte."
   ],
   "93832c2d6b613cf0": ["Le mot de passe sudo de ", { "i": 1, "v": "v" }, " est enregistré sur ce Mac."],
   "deb2874d5777bb83": "S’exécute dans votre dossier personnel sur l’hôte, pas dans le dossier du projet.",

@@ -1,4 +1,7 @@
+import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { Suspense } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -8,7 +11,7 @@ import { render, stubGlobal } from "../../../test/render";
 import "../../index.css";
 
 import { ensureClientSettingsHydrated } from "../../hooks/useSettings";
-import { openRemoteSudoDialog } from "../../remoteSudo";
+import { openRemoteSudoDialog, remoteSudoHostAtom } from "../../remoteSudo";
 import { RemoteSudoDialogHost } from "../LazyRootDialogs";
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./MarkdownCodeBlock";
 
@@ -37,9 +40,16 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
   await ensureClientSettingsHydrated();
   const target = { alias: "mini", hostname: "mini.local", username: null, port: null };
   const environmentId = EnvironmentId.make("mini");
+  const host = { environmentId, label: "Mac mini", target };
+  const hostAtom = remoteSudoHostAtom(environmentId);
+  const registry = AtomRegistry.make({ initialValues: [Atom.initialValue(hostAtom, host)] });
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => registry.dispose());
+  registry.mount(hostAtom);
   const address = "dana@mini.local";
   const calls: unknown[] = [];
   using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
     getRemoteSudoStatus: async () => ({
       supported: true,
       canPromptTouchId: true,
@@ -66,7 +76,7 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
     },
   });
   const block = (command: string) => (
-    <>
+    <RegistryContext value={registry}>
       <MarkdownCodeBlock
         code={`${command}\n`}
         language="bash"
@@ -74,14 +84,12 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
         theme="light"
         isStreaming={false}
         onRunShellCommand={() => undefined}
-        onRunSudoCommand={(sudo) =>
-          openRemoteSudoDialog({ environmentId, label: "Mac mini", target }, sudo)
-        }
+        onRunSudoCommand={(sudo) => openRemoteSudoDialog(host, sudo)}
       >
         <pre>{command}</pre>
       </MarkdownCodeBlock>
       <RemoteSudoDialogHost />
-    </>
+    </RegistryContext>
   );
   await using screen = await render(block("sudo ls | tee out"), { router: false }); // Reads no route state.
   const button = screen.getByRole("button", { name: "Run with Touch ID" });
@@ -94,7 +102,7 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
   await page.getByRole("button", { name: "Save & Continue with Touch ID" }).click();
 
   await vi.waitFor(() =>
-    expect(page.getByRole("alert").element().textContent).toContain("sudo did not accept"),
+    expect(page.getByRole("alert").element().textContent).toContain("sudo asked again"),
   );
   expect(page.getByRole("button", { name: "Remove saved password" }).elements()).toHaveLength(1);
   await userEvent.type(page.getByLabelText("Sudo password"), "hunter3");
@@ -108,6 +116,15 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
     ["save", { environmentId, target, address, password: "hunter3" }],
     ["run", { environmentId, target, command: "sudo apt update" }],
   ]);
+
+  // The environment disappears while a fresh request is open.
+  await page.getByRole("button", { name: "Close", exact: true }).first().click();
+  await button.click();
+  await userEvent.type(page.getByLabelText("Sudo password"), "hunter4");
+  registry.refresh(hostAtom);
+  await page.getByRole("button", { name: "Save & Continue with Touch ID" }).click();
+  await expect.element(page.getByLabelText("Sudo password")).not.toBeInTheDocument();
+  expect(calls).toHaveLength(4);
 });
 
 it("keeps line breaks and completed lines' DOM while streaming", async () => {

@@ -2273,8 +2273,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
       threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
-    const remoteSudoHost = useRemoteSudoHost(threadRef?.environmentId ?? null);
     const codeBlock = extractCodeBlock(children);
+    // Only completed sudo suggestions need a subscription to the environment's SSH route.
+    const remoteSudoHost = useRemoteSudoHost(
+      !isStreaming && onRunShellCommand !== undefined && /^ *sudo /u.test(codeBlock?.code ?? "")
+        ? (threadRef?.environmentId ?? null)
+        : null,
+    );
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
     }

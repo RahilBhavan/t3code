@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Hash the SSH route synchronously before it reaches the credential file.
+import * as NodeCrypto from "node:crypto";
+
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   DesktopRemoteSudoHost,
@@ -40,7 +43,7 @@ import * as DesktopRemoteSudoStore from "./DesktopRemoteSudoStore.ts";
 const SSH_PATH = "/usr/bin/ssh";
 // Package upgrades take minutes; past this the app stops waiting for an answer.
 const RUN_TIMEOUT = "15 minutes";
-// Without a prompt by now, sudo needed no password.
+// Close stdin if authentication stalls. Never answer a late prompt.
 const PROMPT_TIMEOUT = "60 seconds";
 const MAX_OUTPUT_CHARS = 200_000;
 
@@ -101,7 +104,11 @@ const formatAddress = ({ hostname, username, port }: Endpoint) => {
   return `${username}@${host}${port === 22 ? "" : `:${port}`}`;
 };
 
-const formatDestination = (endpoint: Endpoint) => `${formatAddress(endpoint)}\n${endpoint.route}`;
+// ProxyCommand and KnownHostsCommand can contain secrets. Persist only the route digest.
+const formatDestination = ({ hostname, username, port, route }: Endpoint) =>
+  NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([hostname, username, port, route]))
+    .digest("hex");
 
 interface CapturedOutput {
   text: string;
@@ -119,28 +126,6 @@ const capture = <E>(stream: Stream.Stream<string, E>, output: CapturedOutput) =>
       }),
     ),
   );
-
-/** Runs `onFound` once, with whichever marker arrives first. It may be split across chunks. */
-const onFirstMarker = <E>(
-  stream: Stream.Stream<string, E>,
-  markers: RemoteSudoMarkers,
-  onFound: (marker: keyof RemoteSudoMarkers) => Effect.Effect<unknown>,
-) => {
-  let recent = "";
-  let found = false;
-  return stream.pipe(
-    Stream.tap((chunk) => {
-      if (found) return Effect.void;
-      recent += chunk;
-      const prompt = recent.indexOf(markers.prompt);
-      const ready = recent.indexOf(markers.ready);
-      found = prompt !== -1 || ready !== -1;
-      recent = recent.slice(1 - Math.max(markers.prompt.length, markers.ready.length));
-      if (!found) return Effect.void;
-      return onFound(prompt !== -1 && (ready === -1 || prompt < ready) ? "prompt" : "ready");
-    }),
-  );
-};
 
 function safeOutput(
   output: CapturedOutput,
@@ -228,8 +213,23 @@ const make = Effect.gen(function* () {
       stderr: CapturedOutput,
     ) {
       const hostSpec = yield* buildSshHostSpecEffect(target);
-      // Whether sudo asked for the password.
+      // Track the handshake even if a large login banner fills the output buffer.
       const prompted = yield* Deferred.make<boolean>();
+      let ready = false;
+      let prompts = 0;
+      let tail = "";
+      const observe = (chunk: string): Effect.Effect<unknown> => {
+        if (ready) return Effect.void;
+        const text = tail + chunk;
+        ready = text.includes(markers.ready);
+        if (ready) return Deferred.succeed(prompted, false);
+        const first = text.indexOf(markers.prompt);
+        // Retain a partial marker across chunks, but never count a complete one twice.
+        tail = text.slice(1 - Math.max(markers.prompt.length, markers.ready.length));
+        if (first === -1) return Effect.void;
+        prompts += text.indexOf(markers.prompt, first + markers.prompt.length) === -1 ? 1 : 2;
+        return Deferred.succeed(prompted, prompts === 1);
+      };
       const stdin = Deferred.await(prompted).pipe(
         Effect.timeoutOrElse({
           duration: PROMPT_TIMEOUT,
@@ -268,6 +268,15 @@ const make = Effect.gen(function* () {
             "ForwardX11=no",
             "-o",
             "BatchMode=yes",
+            // Host defaults must not detach the child or replace our command or stdin.
+            "-o",
+            "ForkAfterAuthentication=no",
+            "-o",
+            "SessionType=default",
+            "-o",
+            "StdinNull=no",
+            "-o",
+            "PermitLocalCommand=no",
             "-o",
             "ConnectTimeout=10",
             "-o",
@@ -294,12 +303,7 @@ const make = Effect.gen(function* () {
       const [, , exitCode] = yield* Effect.all(
         [
           capture(child.stdout.pipe(Stream.decodeText()), stdout),
-          capture(
-            onFirstMarker(child.stderr.pipe(Stream.decodeText()), markers, (marker) =>
-              Deferred.succeed(prompted, marker === "prompt"),
-            ),
-            stderr,
-          ),
+          capture(child.stderr.pipe(Stream.decodeText(), Stream.tap(observe)), stderr),
           child.exitCode.pipe(
             Effect.map(Number),
             Effect.ensuring(Deferred.succeed(prompted, false)),
@@ -307,7 +311,7 @@ const make = Effect.gen(function* () {
         ],
         { concurrency: "unbounded" },
       );
-      return exitCode;
+      return { exitCode, ready, prompts };
     },
     Effect.scoped,
     Effect.timeoutOption(RUN_TIMEOUT),
@@ -381,6 +385,15 @@ const make = Effect.gen(function* () {
       );
       if (!approved) return yield* finish({ status: "cancelled" });
 
+      // The fingerprint prompt can stay open while SSH settings change. A pinned hostname
+      // alone cannot prevent a different proxy or host key alias from redirecting the login.
+      const current = yield* resolveEndpoint(target);
+      if (Option.isNone(current) || formatDestination(current.value) !== destination) {
+        return yield* finish({
+          status: "error",
+          error: m(msg("The address of this host changed. Enter its sudo password again.")),
+        });
+      }
       const password = yield* store.readCredential(environmentId, destination);
       if (Option.isNone(password)) {
         return yield* finish({
@@ -395,7 +408,7 @@ const make = Effect.gen(function* () {
         prompt: `__t3_sudo_prompt_${Hex.encode(yield* random.randomBytes(16))}__`,
         ready: `__t3_sudo_ready_${Hex.encode(yield* random.randomBytes(16))}__`,
       };
-      const exitCode = yield* runOverSsh(
+      const runResult = yield* runOverSsh(
         target,
         endpoint,
         args,
@@ -409,14 +422,14 @@ const make = Effect.gen(function* () {
         stdout: safeOutput(stdout, secret, markers),
         stderr: safeOutput(stderr, secret, markers),
       };
-      if (exitCode._tag === "Failure") {
+      if (runResult._tag === "Failure") {
         return yield* finish({
           status: "error",
           ...output,
           error: m(msg("SSH could not run the command.")),
         });
       }
-      if (Option.isNone(exitCode.success)) {
+      if (Option.isNone(runResult.success)) {
         return yield* finish({
           status: "error",
           ...output,
@@ -425,14 +438,17 @@ const make = Effect.gen(function* () {
           ),
         });
       }
-      // sudo asks again only after it rejects the first answer, and then never gets ready.
-      const rejected =
-        !stderr.text.includes(markers.ready) && stderr.text.split(markers.prompt).length > 2;
-      return yield* finish({
-        status: rejected ? "wrong_password" : "completed",
-        ...output,
-        exitCode: exitCode.success.value,
-      });
+      const { exitCode, ready, prompts } = runResult.success.value;
+      // SSH can exit successfully without running our wrapper (e.g. a forced command).
+      // Another prompt may also mean MFA. Never retry or discard the credential.
+      if (!ready) {
+        return yield* finish({
+          status: prompts > 1 ? "wrong_password" : "error",
+          error: m(msg("SSH could not run the command.")),
+          ...output,
+        });
+      }
+      return yield* finish({ status: "completed", ...output, exitCode });
     }).pipe(
       Effect.catchTags({
         DesktopRemoteSudoStoreError: (error) => finish({ status: "error", error: error.message }),
@@ -456,12 +472,12 @@ const make = Effect.gen(function* () {
         };
       }
       const address = formatAddress(endpoint);
+      const destination = formatDestination(endpoint);
       return {
         ...availability,
         address,
-        hasSavedPassword: savedDestination === formatDestination(endpoint),
-        hasOutdatedPassword:
-          savedDestination !== undefined && savedDestination !== formatDestination(endpoint),
+        hasSavedPassword: savedDestination === destination,
+        hasOutdatedPassword: savedDestination !== undefined && savedDestination !== destination,
       };
     }),
     saveCredential: Effect.fn("desktop.remoteSudo.saveCredential")(

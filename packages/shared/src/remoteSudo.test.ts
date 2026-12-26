@@ -58,6 +58,10 @@ describe("parseSimpleSudoCommand", () => {
     "sudo --log",
     "sudo -p x ls",
     "sudo -- -i",
+    "sudo -- ''",
+    "sudo echo path\u034f",
+    "sudo echo path\ud800",
+    `sudo echo ${"x".repeat(4096)}`,
   ])("rejects %j", (command) => {
     expect(parseSimpleSudoCommand(command)).toBeNull();
   });
@@ -65,6 +69,7 @@ describe("parseSimpleSudoCommand", () => {
 
 it("reads the password before the command starts, and quotes every argument", () => {
   const markers = { prompt: "P", ready: "R" };
+  expect(() => formatRemoteSudoCommand(["-i"], markers)).toThrow();
   const script = `sh -c 'sudo -S -p "$0" -v || exit; exec </dev/null; printf %s "$1" >&2; shift; sudo -n "$@"; exit $?' 'P' 'R'`;
   expect(formatRemoteSudoCommand(["echo", "it's", "$(id)", "--"], markers)).toBe(
     `${script} '--' 'echo' 'it'\\''s' '$(id)' '--'`,

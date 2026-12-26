@@ -1,10 +1,12 @@
 const SAFE_DISPLAY_ARG = /^[\w@%+=:,./-]+$/u;
 const ENVIRONMENT_ASSIGNMENT = /^[A-Za-z_]\w*=/u;
 const REDACTED = "[REDACTED]";
+// Bound tokenization and quoting of untrusted chat blocks on both sides of the desktop bridge.
+const MAX_COMMAND_LENGTH = 4096;
 
 // Any whitespace but a plain space can make the shown command differ from the parsed one, as can
-// control and invisible format characters.
-const UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}]|[^\S ]/u;
+// invisible characters and unpaired surrogates (replaced during UTF-8 encoding for SSH).
+const UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]|[^\S ]/u;
 // The remote shell would expand or act on these; the command is sent quoted, so they would run
 // with another meaning than in a terminal.
 const UNQUOTED_SHELL_CHARACTER = /[;&|<>`()$*?[{]/u;
@@ -81,8 +83,11 @@ function splitSudoPrefix(
     if (arg === "--") {
       const command = args.slice(index + 1);
       // Only the removed `--` kept these from being read as options or assignments.
-      if (command[0]?.startsWith("-") || ENVIRONMENT_ASSIGNMENT.test(command[0] ?? "")) return null;
-      return command.length === 0 ? null : { prefix: args.slice(0, index), command };
+      const executable = command[0];
+      if (!executable || executable.startsWith("-") || ENVIRONMENT_ASSIGNMENT.test(executable)) {
+        return null;
+      }
+      return { prefix: args.slice(0, index), command };
     }
     if (ENVIRONMENT_ASSIGNMENT.test(arg)) continue;
     if (!arg.startsWith("-")) break;
@@ -114,6 +119,7 @@ function splitSudoPrefix(
  * plain sudo command. Anything a shell would expand is refused rather than sent literally.
  */
 export function parseSimpleSudoCommand(command: string): readonly string[] | null {
+  if (command.length > MAX_COMMAND_LENGTH) return null;
   const trimmed = command.trim();
   if (UNSAFE_CHARACTER.test(trimmed)) return null;
   const words = tokenize(trimmed);
@@ -144,7 +150,9 @@ export function formatRemoteSudoCommand(
   args: readonly string[],
   markers: RemoteSudoMarkers,
 ): string {
-  const { prefix, command } = splitSudoPrefix(args) ?? { prefix: [], command: args };
+  const split = splitSudoPrefix(args);
+  if (split === null) throw new Error("Expected a parsed sudo command");
+  const { prefix, command } = split;
   return [
     "sh -c",
     ...[REMOTE_SUDO_SCRIPT, markers.prompt, markers.ready, ...prefix, "--", ...command].map(

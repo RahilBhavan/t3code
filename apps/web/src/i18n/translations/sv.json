@@ -5740,7 +5740,7 @@
   "eed403dfe3806463": "T3 Code kunde inte kontrollera Touch ID på den här Macen.",
   "e1f0e9bf68c3b90f": "Touch ID är inte tillgängligt på den här Macen.",
   "bd1fa807523c6d99": "Kommandot kunde inte köras.",
-  "e89157c67c76f8f1": "sudo godtog inte lösenordet. Ange det igen.",
+  "cb891446b6c96ad7": "sudo frågade igen. Kontrollera lösenordet eller använd terminalen för flerfaktorsautentisering.",
   "1b9a64edf7e1d9c5": "Touch ID avbröts. Inget kördes.",
   "181b132948e46568": "Lösenordet kunde inte sparas.",
   "d8479091e37723ed": "Lösenordet kunde inte tas bort.",
@@ -11792,10 +11792,10 @@
   "c7833cf9956f8ca1": "Kör…",
   "1cfcc2e69149b35d": "Använd Touch ID",
   "7b4c9cbc7a0e51d6": "Kommandot gav ingen utdata.",
-  "0cc32345819c47ad": [
-    "Spara sudo-lösenordet för ",
+  "c71988367f5d82a0": [
+    "Den här datorn krypterar sudo-lösenordet för ",
     { "i": 1, "v": "v" },
-    " en gång och godkänn sedan varje kommando med Touch ID. Lösenordet krypteras med den här Macens nyckelring, stannar på den här Macen och synkas inte till iCloud. T3 Code skriver det aldrig i chatten. När du godkänner ett kommando skickar T3 Code det via SSH till sudo och lagrar det inte på värden."
+    " med Nyckelring. När du godkänner ett kommando skickar T3 lösenordet via SSH om sudo begär det. Använd bara värdar och agenter som du litar på. Program som körs med ditt fjärrkonto kan läsa lösenordet under överföringen på värden."
   ],
   "93832c2d6b613cf0": ["Sudo-lösenordet för ", { "i": 1, "v": "v" }, " är sparat på den här Macen."],
   "deb2874d5777bb83": "Körs i din hemmapp på värden, inte i projektmappen.",
