@@ -88,7 +88,7 @@ interface Endpoint {
   readonly hostname: string;
   readonly username: string;
   readonly port: number;
-  /** Settings that can lead the same address to another machine. */
+  /** The alias and settings that can lead the same address to another machine. */
   readonly route: string;
 }
 
@@ -206,10 +206,11 @@ const make = Effect.gen(function* () {
             hostname: resolved.hostname,
             username: resolved.username,
             port: resolved.port,
-            route: output
-              .split(/\r?\n/u)
-              .filter((line) => ROUTE_SETTING.test(line))
-              .join("\n"),
+            // `%n` in a setting stands for the alias, and ssh -G does not always expand it.
+            route: [
+              hostSpec,
+              ...output.split(/\r?\n/u).filter((line) => ROUTE_SETTING.test(line)),
+            ].join("\n"),
           });
     },
     Effect.timeout("10 seconds"),

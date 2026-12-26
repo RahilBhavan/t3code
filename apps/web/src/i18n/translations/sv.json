@@ -11781,10 +11781,10 @@
   "c7833cf9956f8ca1": "Kör…",
   "1cfcc2e69149b35d": "Använd Touch ID",
   "7b4c9cbc7a0e51d6": "Kommandot gav ingen utdata.",
-  "e8e83d2eec460771": [
+  "0cc32345819c47ad": [
     "Spara sudo-lösenordet för ",
     { "i": 1, "v": "v" },
-    " en gång och godkänn sedan varje kommando med Touch ID. Lösenordet krypteras med den här Macens nyckelring, stannar på den här Macen och synkas inte till iCloud. T3 Code visar det aldrig för agenter. När du godkänner ett kommando skickar T3 Code det via SSH till sudo och lagrar det inte på värden."
+    " en gång och godkänn sedan varje kommando med Touch ID. Lösenordet krypteras med den här Macens nyckelring, stannar på den här Macen och synkas inte till iCloud. T3 Code skriver det aldrig i chatten. När du godkänner ett kommando skickar T3 Code det via SSH till sudo och lagrar det inte på värden."
   ],
   "93832c2d6b613cf0": ["Sudo-lösenordet för ", { "i": 1, "v": "v" }, " är sparat på den här Macen."],
   "deb2874d5777bb83": "Körs i din hemmapp på värden, inte i projektmappen.",

@@ -1,4 +1,5 @@
 import { useClerk } from "@clerk/react";
+import { removedWithRelay } from "@t3tools/client-runtime/connection";
 import {
   createCloudAccountService,
   ManagedRelay,
@@ -15,6 +16,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
+import { forgetRemoteSudoPassword } from "../remoteSudoPassword";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
 
@@ -41,6 +43,10 @@ function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
 
 // A failed route removal fails the switch, so the next account never activates over the old routes.
 async function cleanUpManagedRelayAccount(): Promise<void> {
+  const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+  const removedIds = [...entries.values()]
+    .filter(removedWithRelay)
+    .map((entry) => entry.target.environmentId);
   const [removal, tokenReset] = await Promise.all([
     runAtomCommand(appAtomRegistry, environmentCatalog.removeRelayEnvironments, undefined, {
       reportFailure: false,
@@ -54,6 +60,7 @@ async function cleanUpManagedRelayAccount(): Promise<void> {
   ]);
   reportAtomCommandResult(tokenReset, { label: "cloud account cleanup" });
   if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
+  await Promise.all(removedIds.map(forgetRemoteSudoPassword));
 }
 
 const managedRelayAccountService = createCloudAccountService<ClerkInstance>({

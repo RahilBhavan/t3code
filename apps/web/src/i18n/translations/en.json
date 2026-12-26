@@ -11507,10 +11507,10 @@
   "c7833cf9956f8ca1": "Running…",
   "1cfcc2e69149b35d": "Use Touch ID",
   "7b4c9cbc7a0e51d6": "The command printed no output.",
-  "e8e83d2eec460771": [
+  "0cc32345819c47ad": [
     "Save the sudo password for ",
     { "i": 1, "v": "v" },
-    " once, then approve each command with Touch ID. The password is encrypted with this Mac's Keychain, stays on this Mac and does not sync to iCloud. T3 Code never shows it to agents. When you approve a command, T3 Code sends it over SSH to sudo and does not store it on the host."
+    " once, then approve each command with Touch ID. The password is encrypted with this Mac's Keychain, stays on this Mac and does not sync to iCloud. T3 Code never puts it in the chat. When you approve a command, T3 Code sends it over SSH to sudo and does not store it on the host."
   ],
   "93832c2d6b613cf0": ["The sudo password for ", { "i": 1, "v": "v" }, " is saved on this Mac."],
   "deb2874d5777bb83": "Runs in your home folder on the host, not in the project folder.",

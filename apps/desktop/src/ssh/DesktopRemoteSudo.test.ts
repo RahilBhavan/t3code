@@ -287,6 +287,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       const rerouted = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });
       assert.strictEqual(rerouted.status, "not_configured");
       assert.isTrue((yield* remoteSudo.getStatus(HOST)).hasOutdatedPassword);
+      ssh.route = "";
+      const renamed = { ...HOST, target: { ...TARGET, alias: "mini-2" } };
+      const aliased = yield* remoteSudo.run({ ...renamed, command: "sudo ls" });
+      assert.strictEqual(aliased.status, "not_configured");
       ssh.hostname = "elsewhere.local";
 
       const result = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });

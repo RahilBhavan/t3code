@@ -11999,10 +11999,10 @@
   "c7833cf9956f8ca1": "Executando…",
   "1cfcc2e69149b35d": "Usar o Touch ID",
   "7b4c9cbc7a0e51d6": "O comando não exibiu nenhuma saída.",
-  "e8e83d2eec460771": [
+  "0cc32345819c47ad": [
     "Salve uma vez a senha do sudo de ",
     { "i": 1, "v": "v" },
-    " e depois aprove cada comando com o Touch ID. A senha é criptografada com as Chaves deste Mac, fica neste Mac e não é sincronizada com o iCloud. O T3 Code nunca a mostra aos agentes. Quando você aprova um comando, o T3 Code a envia por SSH ao sudo e não a armazena no host."
+    " e depois aprove cada comando com o Touch ID. A senha é criptografada com as Chaves deste Mac, fica neste Mac e não é sincronizada com o iCloud. O T3 Code nunca a coloca no chat. Quando você aprova um comando, o T3 Code a envia por SSH ao sudo e não a armazena no host."
   ],
   "93832c2d6b613cf0": ["A senha do sudo de ", { "i": 1, "v": "v" }, " está salva neste Mac."],
   "deb2874d5777bb83": "É executado na sua pasta pessoal no host, não na pasta do projeto.",

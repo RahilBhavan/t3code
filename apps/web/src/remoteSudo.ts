@@ -13,6 +13,7 @@ import { create } from "zustand";
 
 import { randomUUID } from "./lib/utils";
 import { firstSshTarget, remoteOpenResolutionAtom, type RemoteOpenState } from "./remoteOpen";
+import { remoteSudoBridge } from "./remoteSudoPassword";
 import { environmentPresentations } from "./state/presentation";
 
 export interface RemoteSudoHost extends DesktopRemoteSudoHost {
@@ -27,13 +28,6 @@ export interface RemoteSudoRequest {
   /** Null when the desktop app could not report it. */
   readonly status: Promise<DesktopRemoteSudoStatus | null>;
 }
-
-const remoteSudoBridge = () => {
-  const bridge = window.desktopBridge;
-  return bridge?.runRemoteSudoCommand !== undefined && bridge.getClientPlatform() === "darwin"
-    ? bridge
-    : undefined;
-};
 
 const sameHost = (left: RemoteSudoHost, right: RemoteSudoHost) =>
   left.label === right.label &&
@@ -111,9 +105,4 @@ export function closeRemoteSudoDialog(request: RemoteSudoRequest) {
   if (isRemoteSudoRequestOpen(request)) {
     useRemoteSudoRequest.setState({ request: null });
   }
-}
-
-/** Removing an environment leaves no screen that could remove its saved password. */
-export async function forgetRemoteSudoPassword(environmentId: EnvironmentId) {
-  await settlePromise(async () => remoteSudoBridge()?.removeRemoteSudoCredential?.(environmentId));
 }

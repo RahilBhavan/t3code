@@ -96,6 +96,7 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
   await vi.waitFor(() =>
     expect(page.getByRole("alert").element().textContent).toContain("sudo did not accept"),
   );
+  expect(page.getByRole("button", { name: "Remove saved password" }).elements()).toHaveLength(1);
   await userEvent.type(page.getByLabelText("Sudo password"), "hunter3");
   await page.getByRole("button", { name: "Save & Continue with Touch ID" }).click();
 

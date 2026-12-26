@@ -12767,10 +12767,10 @@
   "c7833cf9956f8ca1": "Uruchamianie…",
   "1cfcc2e69149b35d": "Użyj Touch ID",
   "7b4c9cbc7a0e51d6": "Polecenie nic nie wypisało.",
-  "e8e83d2eec460771": [
+  "0cc32345819c47ad": [
     "Zapisz raz hasło sudo dla ",
     { "i": 1, "v": "v" },
-    ", a potem zatwierdzaj każde polecenie za pomocą Touch ID. Hasło jest szyfrowane przy użyciu pęku kluczy tego Maca, pozostaje na tym Macu i nie synchronizuje się z iCloud. T3 Code nigdy nie pokazuje go agentom. Gdy zatwierdzisz polecenie, T3 Code wysyła hasło przez SSH do sudo i nie zapisuje go na hoście."
+    ", a potem zatwierdzaj każde polecenie za pomocą Touch ID. Hasło jest szyfrowane przy użyciu pęku kluczy tego Maca, pozostaje na tym Macu i nie synchronizuje się z iCloud. T3 Code nigdy nie umieszcza go na czacie. Gdy zatwierdzisz polecenie, T3 Code wysyła hasło przez SSH do sudo i nie zapisuje go na hoście."
   ],
   "93832c2d6b613cf0": ["Hasło sudo dla ", { "i": 1, "v": "v" }, " jest zapisane na tym Macu."],
   "deb2874d5777bb83": "Działa w Twoim folderze domowym na hoście, a nie w folderze projektu.",

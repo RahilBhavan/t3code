@@ -123,9 +123,7 @@ export function RemoteSudoDialog({
     if (next.status === "wrong_password") {
       setReplacing(true);
       setError(gt`sudo did not accept this password. Enter it again.`);
-      return;
-    }
-    if (next.status === "cancelled") setError(gt`Touch ID was cancelled. Nothing ran.`);
+    } else if (next.status === "cancelled") setError(gt`Touch ID was cancelled. Nothing ran.`);
     else if (next.status !== "completed") setError(next.error ?? null);
     if (next.status === "completed" || next.stdout !== "" || next.stderr !== "") setResult(next);
   };
@@ -191,7 +189,7 @@ export function RemoteSudoDialog({
               <T>
                 Save the sudo password for <Var>{host.label}</Var> once, then approve each command
                 with Touch ID. The password is encrypted with this Mac's Keychain, stays on this Mac
-                and does not sync to iCloud. T3 Code never shows it to agents. When you approve a
+                and does not sync to iCloud. T3 Code never puts it in the chat. When you approve a
                 command, T3 Code sends it over SSH to sudo and does not store it on the host.
               </T>
             </DialogDescription>
@@ -263,7 +261,7 @@ export function RemoteSudoDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
-          {(hasPassword && !replacing) || hasOutdated ? (
+          {hasPassword || hasOutdated ? (
             <div className="sm:me-auto">
               <Button variant="ghost-destructive" disabled={busy !== null} onClick={remove}>
                 <T>Remove saved password</T>
