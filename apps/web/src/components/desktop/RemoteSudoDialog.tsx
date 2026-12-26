@@ -77,6 +77,7 @@ export function RemoteSudoDialog({
   const status = use(request.status);
   const [address, setAddress] = useState(status?.address);
   const [hasPassword, setHasPassword] = useState(status?.hasSavedPassword === true);
+  const [hasOutdated, setHasOutdated] = useState(status?.hasOutdatedPassword === true);
   const [replacing, setReplacing] = useState(false);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"saving" | "removing" | "running" | null>(null);
@@ -145,6 +146,7 @@ export function RemoteSudoDialog({
       return;
     }
     setHasPassword(true);
+    setHasOutdated(false);
     setReplacing(false);
     // Closing the dialog while the password was saved also cancels the command.
     if (command !== null && isRemoteSudoRequestOpen(request)) await run(command);
@@ -162,6 +164,7 @@ export function RemoteSudoDialog({
       return;
     }
     setHasPassword(false);
+    setHasOutdated(false);
     setResult(null);
   };
 
@@ -258,7 +261,7 @@ export function RemoteSudoDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
-          {hasPassword && !replacing ? (
+          {(hasPassword && !replacing) || hasOutdated ? (
             <div className="sm:me-auto">
               <Button variant="ghost-destructive" disabled={busy !== null} onClick={remove}>
                 <T>Remove saved password</T>

@@ -126,19 +126,20 @@ export function parseSimpleSudoCommand(command: string): readonly string[] | nul
 // `'a\'` would leave the quote open there; a quote or backslash goes outside the quotes instead.
 const quotePosix = (value: string) => `'${value.replace(/['\\]/gu, (char) => `'\\${char}'`)}'`;
 
+// The first sudo runs nothing and reads the password. Only then does the command start, without
+// access to the password's stdin: it could print the prompt itself and read the answer.
+// `sh` must outlive the first sudo, because sudo remembers the sign-in by parent process.
+const REMOTE_SUDO_SCRIPT = 'sudo -S -p "$0" -v || exit; sudo -n "$@" </dev/null; exit $?';
+
 /**
- * The remote command line for parsed arguments. sudo reads the password from
- * stdin and prints `promptSentinel` on stderr when it wants one. sudo expands
- * `%` in a prompt, so the sentinel must not contain it.
+ * The remote command line for parsed arguments. sudo prints `promptSentinel` on stderr when it
+ * wants the password on stdin. sudo expands `%` in a prompt, so the sentinel must not contain it.
  */
-export function formatRemoteSudoCommand(args: readonly string[], promptSentinel = ""): string {
+export function formatRemoteSudoCommand(args: readonly string[], promptSentinel: string): string {
   const { prefix, command } = splitSudoPrefix(args) ?? { prefix: [], command: args };
   return [
-    "sudo -S -p",
-    quotePosix(promptSentinel),
-    ...prefix.map(quotePosix),
-    "--",
-    ...command.map(quotePosix),
+    "sh -c",
+    ...[REMOTE_SUDO_SCRIPT, promptSentinel, ...prefix, "--", ...command].map(quotePosix),
   ].join(" ");
 }
 

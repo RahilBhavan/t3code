@@ -514,6 +514,8 @@ export const DesktopRemoteSudoStatusSchema = Schema.Struct({
   canPromptTouchId: Schema.Boolean,
   encryptionAvailable: Schema.Boolean,
   hasSavedPassword: Schema.Boolean,
+  /** A password is saved, but for another address or SSH route. */
+  hasOutdatedPassword: Schema.optionalKey(Schema.Boolean),
   /** Where ssh connects for this host now, as `user@host:port`. A saved password works only there. */
   address: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),

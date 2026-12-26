@@ -45,13 +45,14 @@ const setup = Effect.fnUntraced(function* (
   const spawned: Array<{ command: string; args: readonly string[]; stdin: string[] }> = [];
   const started = yield* Deferred.make<void>();
   // What `ssh -G` answers; a test changes it to move the alias to another machine.
-  const ssh = { hostname: "mini.local" };
+  const ssh = { hostname: "mini.local", route: "", resolving: Effect.void as Effect.Effect<void> };
 
   const spawner = ChildProcessSpawner.make(
     Effect.fnUntraced(function* (command) {
       if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("unexpected pipe");
       if (command.args.includes("-G")) {
-        const resolved = `user dana\nhostname ${ssh.hostname}\nport 2222\n`;
+        const resolved = `user dana\nhostname ${ssh.hostname}\nport 2222\n${ssh.route}`;
+        yield* ssh.resolving;
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(2),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -74,7 +75,7 @@ const setup = Effect.fnUntraced(function* (
       };
       assert.isTrue(stdin.endOnDone);
       const args = command.args.map((arg) => (Redacted.isRedacted(arg) ? "<redacted>" : arg));
-      const promptSentinel = /-p '([^']+)'/u.exec(args.at(-1)!)![1]!;
+      const promptSentinel = / '(__t3_sudo_prompt_[^']+)'/u.exec(args.at(-1)!)![1]!;
       const written: string[] = [];
       spawned.push({ command: command.command, args, stdin: written });
       const stdinEnd = yield* stdin.stream.pipe(
@@ -171,7 +172,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       assert.deepStrictEqual(ssh.args.slice(-4, -1), ["-T", "--", "dana@mini"]);
       assert.match(
         ssh.args.at(-1)!,
-        /^sudo -S -p '__t3_sudo_prompt_[0-9a-f]{32}__' -- 'apt-get' 'update'$/u,
+        /^sh -c 'sudo .*' '__t3_sudo_prompt_[0-9a-f]{32}__' '--' 'apt-get' 'update'$/u,
       );
       assert.includeMembers(ssh.args.slice(), [
         "BatchMode=yes",
@@ -231,20 +232,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
     }),
   );
 
-  it.effect("ends stdin without the password when a command waits on it unprompted", () =>
-    Effect.gen(function* () {
-      const { remoteSudo, spawned, started } = yield* setup({ stderr: () => [] });
-      yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
-      const run = yield* remoteSudo
-        .run({ ...HOST, command: "sudo tee /etc/motd" })
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(started);
-      yield* TestClock.adjust("60 seconds");
-      assert.strictEqual((yield* Fiber.join(run)).status, "completed");
-      assert.deepStrictEqual(spawned[0]!.stdin, []);
-    }),
-  );
-
   it.effect("drops a password cut off by the output limit", () =>
     Effect.gen(function* () {
       const { remoteSudo } = yield* setup({
@@ -300,6 +287,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
     Effect.gen(function* () {
       const { remoteSudo, events, spawned, ssh } = yield* setup();
       yield* remoteSudo.saveCredential({ ...SAVED, password: PASSWORD });
+      ssh.route = "proxyjump other-bastion\n";
+      const rerouted = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });
+      assert.strictEqual(rerouted.status, "not_configured");
+      assert.isTrue((yield* remoteSudo.getStatus(HOST)).hasOutdatedPassword);
       ssh.hostname = "elsewhere.local";
 
       const result = yield* remoteSudo.run({ ...HOST, command: "sudo ls" });
@@ -313,6 +304,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("DesktopRemoteSud
       assert.strictEqual(saved._tag, "DesktopRemoteSudoAddressChangedError");
       assert.deepStrictEqual(events, []);
       assert.deepStrictEqual(spawned, []);
+    }),
+  );
+
+  it.effect("does not bring a password back when its environment is removed during a save", () =>
+    Effect.gen(function* () {
+      const { remoteSudo, ssh } = yield* setup();
+      const resolving = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      ssh.resolving = Deferred.succeed(resolving, undefined).pipe(
+        Effect.andThen(Deferred.await(resume)),
+      );
+      const save = yield* remoteSudo
+        .saveCredential({ ...SAVED, password: PASSWORD })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(resolving);
+      const remove = yield* remoteSudo
+        .removeCredential(HOST.environmentId)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      ssh.resolving = Effect.void;
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(save);
+      yield* Fiber.join(remove);
+      assert.isFalse((yield* remoteSudo.getStatus(HOST)).hasSavedPassword);
     }),
   );
 

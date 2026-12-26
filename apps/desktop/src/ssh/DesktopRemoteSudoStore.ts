@@ -18,7 +18,7 @@ const CredentialDocument = Schema.Struct({
   /** By environment ID, so one environment can never use another's password. */
   credentials: Schema.Record(
     Schema.String,
-    Schema.Struct({ address: Schema.String, encryptedPassword: Schema.String }),
+    Schema.Struct({ destination: Schema.String, encryptedPassword: Schema.String }),
   ),
 });
 type CredentialDocument = typeof CredentialDocument.Type;
@@ -52,13 +52,13 @@ export class DesktopRemoteSudoEncryptionUnavailableError extends Schema.TaggedEr
 export class DesktopRemoteSudoStore extends Context.Service<
   DesktopRemoteSudoStore,
   {
-    /** The address the environment's password was saved for. */
-    readonly savedAddress: (
+    /** The SSH destination the environment's password was saved for. */
+    readonly savedDestination: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<string | undefined, DesktopRemoteSudoStoreError>;
     readonly saveCredential: (
       environmentId: EnvironmentId,
-      address: string,
+      destination: string,
       password: Redacted.Redacted<string>,
     ) => Effect.Effect<
       void,
@@ -70,7 +70,7 @@ export class DesktopRemoteSudoStore extends Context.Service<
     /** Main process only: no IPC method may return this. None when it no longer decrypts. */
     readonly readCredential: (
       environmentId: EnvironmentId,
-      address: string,
+      destination: string,
     ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, DesktopRemoteSudoStoreError>;
   }
 >()("@t3tools/desktop/ssh/DesktopRemoteSudoStore") {}
@@ -124,11 +124,13 @@ const make = Effect.gen(function* () {
   });
 
   return DesktopRemoteSudoStore.of({
-    savedAddress: Effect.fn("desktop.remoteSudoStore.savedAddress")(function* (environmentId) {
-      return (yield* readDocument()).credentials[environmentId]?.address;
-    }),
+    savedDestination: Effect.fn("desktop.remoteSudoStore.savedDestination")(
+      function* (environmentId) {
+        return (yield* readDocument()).credentials[environmentId]?.destination;
+      },
+    ),
     saveCredential: Effect.fn("desktop.remoteSudoStore.saveCredential")(
-      function* (environmentId, address, password) {
+      function* (environmentId, destination, password) {
         const encryptError = (cause: unknown) =>
           new DesktopRemoteSudoStoreError({ operation: "encrypt", cause });
         if (!(yield* safeStorage.isEncryptionAvailable.pipe(Effect.mapError(encryptError)))) {
@@ -142,7 +144,7 @@ const make = Effect.gen(function* () {
           version: 1,
           credentials: {
             ...credentials,
-            [environmentId]: { address, encryptedPassword: Base64.encode(encrypted) },
+            [environmentId]: { destination, encryptedPassword: Base64.encode(encrypted) },
           },
         });
       },
@@ -159,10 +161,10 @@ const make = Effect.gen(function* () {
       (effect) => writeLock.withPermit(effect),
     ),
     readCredential: Effect.fn("desktop.remoteSudoStore.readCredential")(
-      function* (environmentId, address) {
+      function* (environmentId, destination) {
         const { credentials } = yield* readDocument();
         const saved = credentials[environmentId];
-        if (saved === undefined || saved.address !== address) return Option.none();
+        if (saved === undefined || saved.destination !== destination) return Option.none();
         return yield* Effect.fromResult(Base64.decode(saved.encryptedPassword)).pipe(
           Effect.flatMap((encrypted) => safeStorage.decryptString(encrypted)),
           Effect.map((password) => Redacted.make(password)),

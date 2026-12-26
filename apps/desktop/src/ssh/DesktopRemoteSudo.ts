@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -38,7 +39,7 @@ import * as DesktopRemoteSudoStore from "./DesktopRemoteSudoStore.ts";
 const SSH_PATH = "/usr/bin/ssh";
 // Package upgrades take minutes; past this the app stops waiting for an answer.
 const RUN_TIMEOUT = "15 minutes";
-// Without a prompt by now, sudo needed no password and the command may be waiting for stdin to end.
+// Without a prompt by now, sudo needed no password.
 const PROMPT_TIMEOUT = "60 seconds";
 const MAX_OUTPUT_CHARS = 200_000;
 
@@ -86,12 +87,20 @@ interface Endpoint {
   readonly hostname: string;
   readonly username: string;
   readonly port: number;
+  /** Settings that can lead the same address to another machine. */
+  readonly route: string;
 }
+
+// Behind another jump host, or checked under another key alias, one address is another machine.
+const ROUTE_SETTING =
+  /^(?:proxyjump|proxycommand|hostkeyalias|userknownhostsfile|globalknownhostsfile|knownhostscommand) /u;
 
 const formatAddress = ({ hostname, username, port }: Endpoint) => {
   const host = hostname.includes(":") ? `[${hostname}]` : hostname;
   return `${username}@${host}${port === 22 ? "" : `:${port}`}`;
 };
+
+const formatDestination = (endpoint: Endpoint) => `${formatAddress(endpoint)}\n${endpoint.route}`;
 
 interface CapturedOutput {
   text: string;
@@ -186,6 +195,10 @@ const make = Effect.gen(function* () {
             hostname: resolved.hostname,
             username: resolved.username,
             port: resolved.port,
+            route: output
+              .split(/\r?\n/u)
+              .filter((line) => ROUTE_SETTING.test(line))
+              .join("\n"),
           });
     },
     Effect.timeout("10 seconds"),
@@ -203,7 +216,7 @@ const make = Effect.gen(function* () {
       stderr: CapturedOutput,
     ) {
       const hostSpec = yield* buildSshHostSpecEffect(target);
-      // Whether sudo asked for the password. An unread one would be the command's to read.
+      // Whether sudo asked for the password.
       const prompted = yield* Deferred.make<boolean>();
       const stdin = Deferred.await(prompted).pipe(
         Effect.timeoutOrElse({
@@ -224,7 +237,8 @@ const make = Effect.gen(function* () {
           [
             // The alias still selects keys and jump hosts; these pin it to the approved address.
             "-o",
-            `HostName=${endpoint.hostname}`,
+            // ssh expands `%` here, which an IPv6 zone contains.
+            `HostName=${endpoint.hostname.replaceAll("%", "%%")}`,
             "-o",
             `User=${endpoint.username}`,
             "-p",
@@ -289,6 +303,8 @@ const make = Effect.gen(function* () {
     Effect.timeoutOption(RUN_TIMEOUT),
   );
 
+  // A save still asking ssh for the address must not finish after its environment was removed.
+  const credentialLock = yield* Semaphore.make(1);
   // Reopening the dialog must not start a command that is still running.
   const running = new Set<string>();
 
@@ -339,9 +355,11 @@ const make = Effect.gen(function* () {
         });
       }
       const address = formatAddress(endpoint);
-      const savedAddress = yield* store.savedAddress(environmentId);
-      if (savedAddress === undefined) return yield* finish({ status: "not_configured", address });
-      if (savedAddress !== address) {
+      const destination = formatDestination(endpoint);
+      const savedDestination = yield* store.savedDestination(environmentId);
+      if (savedDestination === undefined)
+        return yield* finish({ status: "not_configured", address });
+      if (savedDestination !== destination) {
         return yield* finish({
           status: "not_configured",
           address,
@@ -353,7 +371,7 @@ const make = Effect.gen(function* () {
       );
       if (!approved) return yield* finish({ status: "cancelled" });
 
-      const password = yield* store.readCredential(environmentId, address);
+      const password = yield* store.readCredential(environmentId, destination);
       if (Option.isNone(password)) {
         return yield* finish({
           status: "not_configured",
@@ -413,11 +431,13 @@ const make = Effect.gen(function* () {
     getStatus: Effect.fn("desktop.remoteSudo.getStatus")(function* ({ environmentId, target }) {
       const availability = yield* readAvailability();
       if (!availability.supported) return { ...availability, hasSavedPassword: false };
+      const savedDestination = yield* store.savedDestination(environmentId);
       const endpoint = Option.getOrUndefined(yield* resolveEndpoint(target));
       if (endpoint === undefined) {
         return {
           ...availability,
           hasSavedPassword: false,
+          hasOutdatedPassword: savedDestination !== undefined,
           reason: m(msg("SSH could not find the address of this host.")),
         };
       }
@@ -425,26 +445,33 @@ const make = Effect.gen(function* () {
       return {
         ...availability,
         address,
-        hasSavedPassword: (yield* store.savedAddress(environmentId)) === address,
+        hasSavedPassword: savedDestination === formatDestination(endpoint),
+        hasOutdatedPassword:
+          savedDestination !== undefined && savedDestination !== formatDestination(endpoint),
       };
     }),
-    saveCredential: Effect.fn("desktop.remoteSudo.saveCredential")(function* ({
-      environmentId,
-      target,
-      address,
-      password,
-    }) {
-      // sudo reads one line, so the rest of a longer password would reach the command's stdin.
-      if (password.length === 0 || /[\r\n\0]/u.test(password)) {
-        return yield* new DesktopRemoteSudoInvalidPasswordError();
-      }
-      const endpoint = yield* resolveEndpoint(target);
-      if (Option.isNone(endpoint) || formatAddress(endpoint.value) !== address) {
-        return yield* new DesktopRemoteSudoAddressChangedError();
-      }
-      yield* store.saveCredential(environmentId, address, Redacted.make(password));
-    }),
-    removeCredential: store.removeCredential,
+    saveCredential: Effect.fn("desktop.remoteSudo.saveCredential")(
+      function* ({ environmentId, target, address, password }) {
+        // sudo reads one line, so the rest of a longer password would reach the command's stdin.
+        if (password.length === 0 || /[\r\n\0]/u.test(password)) {
+          return yield* new DesktopRemoteSudoInvalidPasswordError();
+        }
+        const endpoint = yield* resolveEndpoint(target);
+        if (Option.isNone(endpoint) || formatAddress(endpoint.value) !== address) {
+          return yield* new DesktopRemoteSudoAddressChangedError();
+        }
+        yield* store.saveCredential(
+          environmentId,
+          formatDestination(endpoint.value),
+          Redacted.make(password),
+        );
+      },
+      (effect) => credentialLock.withPermit(effect),
+    ),
+    removeCredential: Effect.fn("desktop.remoteSudo.removeCredential")(
+      (environmentId) => store.removeCredential(environmentId),
+      (effect) => credentialLock.withPermit(effect),
+    ),
     run,
   });
 });

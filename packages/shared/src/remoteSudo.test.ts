@@ -63,19 +63,17 @@ describe("parseSimpleSudoCommand", () => {
   });
 });
 
-it("quotes every argument for the remote shell and keeps sudo's options before the command", () => {
-  expect(formatRemoteSudoCommand(["echo", "it's", "$(id)", "--"])).toBe(
-    `sudo -S -p '' -- 'echo' 'it'\\''s' '$(id)' '--'`,
+it("reads the password before the command starts, and quotes every argument", () => {
+  const script = `sh -c 'sudo -S -p "$0" -v || exit; sudo -n "$@" </dev/null; exit $?' 'P'`;
+  expect(formatRemoteSudoCommand(["echo", "it's", "$(id)", "--"], "P")).toBe(
+    `${script} '--' 'echo' 'it'\\''s' '$(id)' '--'`,
   );
-  expect(formatRemoteSudoCommand(["-u", "postgres", "A=1", "psql", "-l"])).toBe(
-    `sudo -S -p '' '-u' 'postgres' 'A=1' -- 'psql' '-l'`,
+  expect(formatRemoteSudoCommand(["-u", "postgres", "A=1", "psql", "-l"], "P")).toBe(
+    `${script} '-u' 'postgres' 'A=1' '--' 'psql' '-l'`,
   );
   // fish reads a backslash before the closing quote as an escape and would run the next argument.
-  expect(formatRemoteSudoCommand(["echo", "a\\", "; id; #"])).toBe(
-    `sudo -S -p '' -- 'echo' 'a'\\\\'' '; id; #'`,
-  );
-  expect(formatRemoteSudoCommand(["id"], "it's__prompt__")).toBe(
-    `sudo -S -p 'it'\\''s__prompt__' -- 'id'`,
+  expect(formatRemoteSudoCommand(["echo", "a\\", "; id; #"], "P")).toBe(
+    `${script} '--' 'echo' 'a'\\\\'' '; id; #'`,
   );
 });
 
