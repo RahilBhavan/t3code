@@ -666,9 +666,19 @@ function ConnectionsSettingsContent({
     const environmentId = environment.environmentId;
     setRemovingSavedEnvironmentId(environmentId);
     setSavedBackendError(null);
+    if (!(await forgetRemoteSudoPassword(environmentId))) {
+      setRemovingSavedEnvironmentId(null);
+      const message = gt`The password could not be removed.`;
+      setSavedBackendError(message);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not remove backend`,
+        description: message,
+      });
+      return;
+    }
     const result = await removeEnvironment(environmentId);
     setRemovingSavedEnvironmentId(null);
-    if (result._tag === "Success") await forgetRemoteSudoPassword(environmentId);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       const message =

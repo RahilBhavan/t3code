@@ -10,5 +10,11 @@ export const remoteSudoBridge = () => {
 
 /** Removing an environment leaves no screen that could remove its saved password. */
 export async function forgetRemoteSudoPassword(environmentId: EnvironmentId) {
-  await settlePromise(async () => remoteSudoBridge()?.removeRemoteSudoCredential?.(environmentId));
+  const bridge = remoteSudoBridge();
+  if (bridge === undefined) return true;
+  const result = await settlePromise(async () =>
+    bridge.removeRemoteSudoCredential?.(environmentId),
+  );
+  // A resolved { removed: false } means there was no saved credential.
+  return result._tag === "Success" && result.value !== undefined;
 }
