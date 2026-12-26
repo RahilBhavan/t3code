@@ -2,19 +2,21 @@ import { useAtomValue } from "@effect/atom-react";
 import { connectionRoutes, type ConnectionRoute } from "@t3tools/client-runtime/connection";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { DesktopRemoteSudoStatus, DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import type {
+  DesktopRemoteSudoHost,
+  DesktopRemoteSudoStatus,
+  DesktopSshEnvironmentTarget,
+} from "@t3tools/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { create } from "zustand";
 
 import { randomUUID } from "./lib/utils";
 import { firstSshTarget, remoteOpenResolutionAtom, type RemoteOpenState } from "./remoteOpen";
-import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentPresentations } from "./state/presentation";
 
-export interface RemoteSudoHost {
+export interface RemoteSudoHost extends DesktopRemoteSudoHost {
   readonly label: string;
-  readonly target: DesktopSshEnvironmentTarget;
 }
 
 export interface RemoteSudoRequest {
@@ -69,6 +71,7 @@ const remoteSudoHostAtom = Atom.family((environmentId: EnvironmentId) =>
     );
     if (target === null) return null;
     const next = {
+      environmentId,
       label: presentation.entry.target.label,
       target,
     };
@@ -79,9 +82,6 @@ const remoteSudoHostAtom = Atom.family((environmentId: EnvironmentId) =>
   }).pipe(Atom.withLabel(`remote-sudo-host:${environmentId}`)),
 );
 const NO_REMOTE_SUDO_HOST_ATOM = Atom.make<RemoteSudoHost | null>(null);
-
-export const readRemoteSudoHost = (environmentId: EnvironmentId) =>
-  appAtomRegistry.get(remoteSudoHostAtom(environmentId));
 
 /** The environment's SSH host when this Mac can approve sudo on it with Touch ID. */
 export function useRemoteSudoHost(environmentId: EnvironmentId | null): RemoteSudoHost | null {
@@ -96,18 +96,24 @@ export const useRemoteSudoRequest = create<{ request: RemoteSudoRequest | null }
 
 export function openRemoteSudoDialog(host: RemoteSudoHost, command: string | null = null) {
   const status = settlePromise(async () =>
-    window.desktopBridge?.getRemoteSudoStatus?.(host.target),
+    window.desktopBridge?.getRemoteSudoStatus?.({
+      environmentId: host.environmentId,
+      target: host.target,
+    }),
   ).then((result) => (AsyncResult.isSuccess(result) ? (result.value ?? null) : null));
   useRemoteSudoRequest.setState({ request: { key: randomUUID(), host, command, status } });
 }
 
+export const isRemoteSudoRequestOpen = (request: RemoteSudoRequest) =>
+  useRemoteSudoRequest.getState().request === request;
+
 export function closeRemoteSudoDialog(request: RemoteSudoRequest) {
-  if (useRemoteSudoRequest.getState().request === request) {
+  if (isRemoteSudoRequestOpen(request)) {
     useRemoteSudoRequest.setState({ request: null });
   }
 }
 
 /** Removing an environment leaves no screen that could remove its saved password. */
-export async function forgetRemoteSudoPassword(host: RemoteSudoHost) {
-  await settlePromise(async () => remoteSudoBridge()?.removeRemoteSudoCredential?.(host.target));
+export async function forgetRemoteSudoPassword(environmentId: EnvironmentId) {
+  await settlePromise(async () => remoteSudoBridge()?.removeRemoteSudoCredential?.(environmentId));
 }

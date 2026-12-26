@@ -124,7 +124,7 @@ import {
   usePrimaryEnvironment,
 } from "~/state/environments";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { forgetRemoteSudoPassword, readRemoteSudoHost } from "~/remoteSudo";
+import { forgetRemoteSudoPassword } from "~/remoteSudo";
 import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -666,12 +666,9 @@ function ConnectionsSettingsContent({
     const environmentId = environment.environmentId;
     setRemovingSavedEnvironmentId(environmentId);
     setSavedBackendError(null);
-    const remoteSudoHost = readRemoteSudoHost(environmentId);
     const result = await removeEnvironment(environmentId);
     setRemovingSavedEnvironmentId(null);
-    if (result._tag === "Success" && remoteSudoHost !== null) {
-      await forgetRemoteSudoPassword(remoteSudoHost);
-    }
+    if (result._tag === "Success") await forgetRemoteSudoPassword(environmentId);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       const message =

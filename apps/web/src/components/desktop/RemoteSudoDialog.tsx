@@ -1,15 +1,13 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type {
-  DesktopRemoteSudoRunResult,
-  DesktopSshEnvironmentTarget,
-} from "@t3tools/contracts/ipc";
+import type { DesktopRemoteSudoRunResult } from "@t3tools/contracts/ipc";
+import { formatDisplaySudoCommand, parseSimpleSudoCommand } from "@t3tools/shared/remoteSudo";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon, FingerprintIcon } from "lucide-react";
 import { use, useId, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import type { RemoteSudoRequest } from "../../remoteSudo";
+import { isRemoteSudoRequestOpen, type RemoteSudoRequest } from "../../remoteSudo";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -65,12 +63,6 @@ function CommandResult({ result }: { readonly result: DesktopRemoteSudoRunResult
   );
 }
 
-// The alias is what ssh dials, so it can differ from the environment's label.
-function formatSshTarget({ alias, hostname, username, port }: DesktopSshEnvironmentTarget) {
-  const host = alias.trim() || hostname;
-  return `${username ? `${username}@` : ""}${host}${port === null ? "" : `:${port}`}`;
-}
-
 export function RemoteSudoDialog({
   request,
   onClose,
@@ -80,7 +72,10 @@ export function RemoteSudoDialog({
 }) {
   const gt = useGT();
   const { host, command } = request;
+  const { environmentId, target } = host;
+  const args = command === null ? null : parseSimpleSudoCommand(command);
   const status = use(request.status);
+  const [address, setAddress] = useState(status?.address);
   const [hasPassword, setHasPassword] = useState(status?.hasSavedPassword === true);
   const [replacing, setReplacing] = useState(false);
   const [password, setPassword] = useState("");
@@ -93,7 +88,10 @@ export function RemoteSudoDialog({
   const unavailable =
     status === null
       ? gt`T3 Code could not check Touch ID on this Mac.`
-      : status.supported && status.canPromptTouchId && status.encryptionAvailable
+      : status.supported &&
+          status.canPromptTouchId &&
+          status.encryptionAvailable &&
+          address !== undefined
         ? null
         : (status.reason ?? gt`Touch ID is not available on this Mac.`);
   const settingUp = unavailable === null && (!hasPassword || replacing);
@@ -103,7 +101,11 @@ export function RemoteSudoDialog({
     setError(null);
     setResult(null);
     const ran = await settlePromise(async () =>
-      window.desktopBridge?.runRemoteSudoCommand?.({ target: host.target, command: sudoCommand }),
+      window.desktopBridge?.runRemoteSudoCommand?.({
+        environmentId,
+        target,
+        command: sudoCommand,
+      }),
     );
     setBusy(null);
     const next = AsyncResult.isSuccess(ran) ? ran.value : undefined;
@@ -111,7 +113,10 @@ export function RemoteSudoDialog({
       setError(gt`The command could not run.`);
       return;
     }
-    if (next.status === "not_configured") setHasPassword(false);
+    if (next.status === "not_configured") {
+      setHasPassword(false);
+      setAddress(next.address ?? address);
+    }
     if (next.status === "wrong_password") {
       setReplacing(true);
       setError(gt`sudo did not accept this password. Enter it again.`);
@@ -126,7 +131,12 @@ export function RemoteSudoDialog({
     setBusy("saving");
     setError(null);
     const saved = await settlePromise(async () =>
-      window.desktopBridge?.saveRemoteSudoCredential?.({ target: host.target, password }),
+      window.desktopBridge?.saveRemoteSudoCredential?.({
+        environmentId,
+        target,
+        address: address ?? "",
+        password,
+      }),
     );
     setPassword("");
     setBusy(null);
@@ -136,14 +146,15 @@ export function RemoteSudoDialog({
     }
     setHasPassword(true);
     setReplacing(false);
-    if (command !== null) await run(command);
+    // Closing the dialog while the password was saved also cancels the command.
+    if (command !== null && isRemoteSudoRequestOpen(request)) await run(command);
   };
 
   const remove = async () => {
     setBusy("removing");
     setError(null);
     const removed = await settlePromise(async () =>
-      window.desktopBridge?.removeRemoteSudoCredential?.(host.target),
+      window.desktopBridge?.removeRemoteSudoCredential?.(environmentId),
     );
     setBusy(null);
     if (!AsyncResult.isSuccess(removed) || removed.value === undefined) {
@@ -190,7 +201,7 @@ export function RemoteSudoDialog({
         <DialogPanel>
           <div className="space-y-4">
             <p dir="ltr" className="font-mono text-xs text-muted-foreground">
-              {formatSshTarget(host.target)}
+              {address}
             </p>
             {command === null ? null : (
               <div className="space-y-2">
@@ -198,7 +209,7 @@ export function RemoteSudoDialog({
                   dir="ltr"
                   className="max-h-40 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm"
                 >
-                  {result?.command ?? command}
+                  {args === null ? command : formatDisplaySudoCommand(args)}
                 </pre>
                 {result !== null ? null : (
                   <p className="text-xs text-muted-foreground">

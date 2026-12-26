@@ -1,4 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
+  DesktopRemoteSudoHost,
   DesktopRemoteSudoRunInput,
   DesktopRemoteSudoRunResult,
   DesktopRemoteSudoSaveInput,
@@ -12,7 +14,7 @@ import {
   parseSimpleSudoCommand,
   scrubSecretFromOutput,
 } from "@t3tools/shared/remoteSudo";
-import { baseSshArgs, buildSshHostSpecEffect } from "@t3tools/ssh/command";
+import { buildSshHostSpecEffect, parseSshResolveOutput } from "@t3tools/ssh/command";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -49,26 +51,47 @@ export class DesktopRemoteSudoInvalidPasswordError extends Schema.TaggedError<De
   }
 }
 
+export class DesktopRemoteSudoAddressChangedError extends Schema.TaggedError<DesktopRemoteSudoAddressChangedError>()(
+  "DesktopRemoteSudoAddressChangedError",
+  {},
+) {
+  override get message(): string {
+    return "SSH no longer connects to the address the sudo password was entered for.";
+  }
+}
+
 export class DesktopRemoteSudo extends Context.Service<
   DesktopRemoteSudo,
   {
     readonly getStatus: (
-      target: DesktopSshEnvironmentTarget,
+      host: DesktopRemoteSudoHost,
     ) => Effect.Effect<DesktopRemoteSudoStatus, DesktopRemoteSudoStore.DesktopRemoteSudoStoreError>;
     readonly saveCredential: (
       input: DesktopRemoteSudoSaveInput,
     ) => Effect.Effect<
       void,
       | DesktopRemoteSudoInvalidPasswordError
+      | DesktopRemoteSudoAddressChangedError
       | DesktopRemoteSudoStore.DesktopRemoteSudoStoreError
       | DesktopRemoteSudoStore.DesktopRemoteSudoEncryptionUnavailableError
     >;
     readonly removeCredential: (
-      target: DesktopSshEnvironmentTarget,
+      environmentId: EnvironmentId,
     ) => Effect.Effect<boolean, DesktopRemoteSudoStore.DesktopRemoteSudoStoreError>;
     readonly run: (input: DesktopRemoteSudoRunInput) => Effect.Effect<DesktopRemoteSudoRunResult>;
   }
 >()("@t3tools/desktop/ssh/DesktopRemoteSudo") {}
+
+interface Endpoint {
+  readonly hostname: string;
+  readonly username: string;
+  readonly port: number;
+}
+
+const formatAddress = ({ hostname, username, port }: Endpoint) => {
+  const host = hostname.includes(":") ? `[${hostname}]` : hostname;
+  return `${username}@${host}${port === 22 ? "" : `:${port}`}`;
+};
 
 interface CapturedOutput {
   text: string;
@@ -147,9 +170,32 @@ const make = Effect.gen(function* () {
     };
   });
 
+  // An alias can come from a remote server or change in ~/.ssh/config, so what ssh makes of it now,
+  // not the alias, decides which password may be used.
+  const resolveEndpoint = Effect.fn("desktop.remoteSudo.resolveEndpoint")(
+    function* (target: DesktopSshEnvironmentTarget) {
+      const hostSpec = yield* buildSshHostSpecEffect(target);
+      const port = target.port === null ? [] : ["-p", String(target.port)];
+      const output = yield* spawner.string(
+        ChildProcess.make(SSH_PATH, ["-G", ...port, "--", hostSpec], { extendEnv: true }),
+      );
+      const resolved = parseSshResolveOutput("", output);
+      return resolved.hostname === "" || resolved.username === null || resolved.port === null
+        ? Option.none<Endpoint>()
+        : Option.some<Endpoint>({
+            hostname: resolved.hostname,
+            username: resolved.username,
+            port: resolved.port,
+          });
+    },
+    Effect.timeout("10 seconds"),
+    Effect.orElseSucceed(() => Option.none<Endpoint>()),
+  );
+
   const runOverSsh = Effect.fn("desktop.remoteSudo.runOverSsh")(
     function* (
       target: DesktopSshEnvironmentTarget,
+      endpoint: Endpoint,
       args: readonly string[],
       password: Redacted.Redacted<string>,
       promptSentinel: string,
@@ -176,7 +222,30 @@ const make = Effect.gen(function* () {
         ChildProcess.make(
           SSH_PATH,
           [
-            ...baseSshArgs(target, { batchMode: "yes" }),
+            // The alias still selects keys and jump hosts; these pin it to the approved address.
+            "-o",
+            `HostName=${endpoint.hostname}`,
+            "-o",
+            `User=${endpoint.username}`,
+            "-p",
+            String(endpoint.port),
+            // A shared connection skips the host key check and may lead somewhere else.
+            "-o",
+            "ControlMaster=no",
+            "-o",
+            "ControlPath=none",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-o",
+            "ForwardAgent=no",
+            "-o",
+            "ForwardX11=no",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            "-o",
+            "RemoteCommand=none",
             "-o",
             "ServerAliveInterval=15",
             "-o",
@@ -220,7 +289,11 @@ const make = Effect.gen(function* () {
     Effect.timeoutOption(RUN_TIMEOUT),
   );
 
+  // Reopening the dialog must not start a command that is still running.
+  const running = new Set<string>();
+
   const run = Effect.fn("desktop.remoteSudo.run")(function* ({
+    environmentId,
     target,
     command,
   }: DesktopRemoteSudoRunInput) {
@@ -249,17 +322,38 @@ const make = Effect.gen(function* () {
     const { reason } = yield* readAvailability();
     if (reason !== undefined) return yield* finish({ status: "unavailable", error: reason });
 
+    const runKey = `${environmentId}\n${displayCommand}`;
+    if (running.has(runKey)) {
+      return yield* finish({
+        status: "error",
+        error: m(msg("This command is already running on the host.")),
+      });
+    }
+    running.add(runKey);
     return yield* Effect.gen(function* () {
-      if (!(yield* store.hasCredential(target))) return yield* finish({ status: "not_configured" });
-
-      const host = target.alias.trim() || target.hostname;
-      const targetLabel = target.username ? `${target.username}@${host}` : host;
+      const endpoint = Option.getOrUndefined(yield* resolveEndpoint(target));
+      if (endpoint === undefined) {
+        return yield* finish({
+          status: "error",
+          error: m(msg("SSH could not find the address of this host.")),
+        });
+      }
+      const address = formatAddress(endpoint);
+      const savedAddress = yield* store.savedAddress(environmentId);
+      if (savedAddress === undefined) return yield* finish({ status: "not_configured", address });
+      if (savedAddress !== address) {
+        return yield* finish({
+          status: "not_configured",
+          address,
+          error: m(msg("The address of this host changed. Enter its sudo password again.")),
+        });
+      }
       const approved = yield* touchId.prompt(
-        m(msg`run ${{ command: displayCommand }} on ${{ target: targetLabel }}`),
+        m(msg`run ${{ command: displayCommand }} on ${{ target: address }}`),
       );
       if (!approved) return yield* finish({ status: "cancelled" });
 
-      const password = yield* store.readCredential(target);
+      const password = yield* store.readCredential(environmentId, address);
       if (Option.isNone(password)) {
         return yield* finish({
           status: "not_configured",
@@ -272,6 +366,7 @@ const make = Effect.gen(function* () {
       const promptSentinel = `__t3_sudo_prompt_${Hex.encode(yield* random.randomBytes(16))}__`;
       const exitCode = yield* runOverSsh(
         target,
+        endpoint,
         args,
         password.value,
         promptSentinel,
@@ -310,26 +405,44 @@ const make = Effect.gen(function* () {
       Effect.catchTags({
         DesktopRemoteSudoStoreError: (error) => finish({ status: "error", error: error.message }),
       }),
+      Effect.ensuring(Effect.sync(() => running.delete(runKey))),
     );
   });
 
   return DesktopRemoteSudo.of({
-    getStatus: Effect.fn("desktop.remoteSudo.getStatus")(function* (target) {
+    getStatus: Effect.fn("desktop.remoteSudo.getStatus")(function* ({ environmentId, target }) {
       const availability = yield* readAvailability();
+      if (!availability.supported) return { ...availability, hasSavedPassword: false };
+      const endpoint = Option.getOrUndefined(yield* resolveEndpoint(target));
+      if (endpoint === undefined) {
+        return {
+          ...availability,
+          hasSavedPassword: false,
+          reason: m(msg("SSH could not find the address of this host.")),
+        };
+      }
+      const address = formatAddress(endpoint);
       return {
         ...availability,
-        hasSavedPassword: availability.supported && (yield* store.hasCredential(target)),
+        address,
+        hasSavedPassword: (yield* store.savedAddress(environmentId)) === address,
       };
     }),
     saveCredential: Effect.fn("desktop.remoteSudo.saveCredential")(function* ({
+      environmentId,
       target,
+      address,
       password,
     }) {
       // sudo reads one line, so the rest of a longer password would reach the command's stdin.
       if (password.length === 0 || /[\r\n\0]/u.test(password)) {
         return yield* new DesktopRemoteSudoInvalidPasswordError();
       }
-      yield* store.saveCredential(target, Redacted.make(password));
+      const endpoint = yield* resolveEndpoint(target);
+      if (Option.isNone(endpoint) || formatAddress(endpoint.value) !== address) {
+        return yield* new DesktopRemoteSudoAddressChangedError();
+      }
+      yield* store.saveCredential(environmentId, address, Redacted.make(password));
     }),
     removeCredential: store.removeCredential,
     run,

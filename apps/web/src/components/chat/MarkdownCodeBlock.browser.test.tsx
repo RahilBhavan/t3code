@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Suspense } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -35,6 +36,8 @@ it("copies a fenced command without the fence's closing newline", async () => {
 it("offers Touch ID for a plain sudo command and runs it after a one-step setup", async () => {
   await ensureClientSettingsHydrated();
   const target = { alias: "mini", hostname: "mini.local", username: null, port: null };
+  const environmentId = EnvironmentId.make("mini");
+  const address = "dana@mini.local";
   const calls: unknown[] = [];
   using _bridge = stubGlobal("desktopBridge", {
     getRemoteSudoStatus: async () => ({
@@ -42,6 +45,7 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
       canPromptTouchId: true,
       encryptionAvailable: true,
       hasSavedPassword: false,
+      address,
     }),
     saveRemoteSudoCredential: async (input: unknown) => {
       calls.push(["save", input]);
@@ -70,7 +74,9 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
         theme="light"
         isStreaming={false}
         onRunShellCommand={() => undefined}
-        onRunSudoCommand={(sudo) => openRemoteSudoDialog({ label: "Mac mini", target }, sudo)}
+        onRunSudoCommand={(sudo) =>
+          openRemoteSudoDialog({ environmentId, label: "Mac mini", target }, sudo)
+        }
       >
         <pre>{command}</pre>
       </MarkdownCodeBlock>
@@ -96,10 +102,10 @@ it("offers Touch ID for a plain sudo command and runs it after a one-step setup"
   await expect.element(page.getByText("Exit 0")).toBeVisible();
   await expect.element(page.getByText("all up to date")).toBeVisible();
   expect(calls).toEqual([
-    ["save", { target, password: "hunter2" }],
-    ["run", { target, command: "sudo apt update" }],
-    ["save", { target, password: "hunter3" }],
-    ["run", { target, command: "sudo apt update" }],
+    ["save", { environmentId, target, address, password: "hunter2" }],
+    ["run", { environmentId, target, command: "sudo apt update" }],
+    ["save", { environmentId, target, address, password: "hunter3" }],
+    ["run", { environmentId, target, command: "sudo apt update" }],
   ]);
 });
 

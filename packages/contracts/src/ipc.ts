@@ -503,17 +503,27 @@ export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   password: Schema.NullOr(Schema.String),
 });
 
+export const DesktopRemoteSudoHostSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  target: DesktopSshEnvironmentTargetSchema,
+});
+export type DesktopRemoteSudoHost = typeof DesktopRemoteSudoHostSchema.Type;
+
 export const DesktopRemoteSudoStatusSchema = Schema.Struct({
   supported: Schema.Boolean,
   canPromptTouchId: Schema.Boolean,
   encryptionAvailable: Schema.Boolean,
   hasSavedPassword: Schema.Boolean,
+  /** Where ssh connects for this host now, as `user@host:port`. A saved password works only there. */
+  address: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
 });
 export type DesktopRemoteSudoStatus = typeof DesktopRemoteSudoStatusSchema.Type;
 
 export const DesktopRemoteSudoSaveInputSchema = Schema.Struct({
-  target: DesktopSshEnvironmentTargetSchema,
+  ...DesktopRemoteSudoHostSchema.fields,
+  /** The address the user saw when they typed the password. */
+  address: Schema.String,
   password: Schema.String,
 });
 export type DesktopRemoteSudoSaveInput = typeof DesktopRemoteSudoSaveInputSchema.Type;
@@ -525,7 +535,7 @@ export const DesktopRemoteSudoRemoveResultSchema = Schema.Struct({ removed: Sche
 export type DesktopRemoteSudoRemoveResult = typeof DesktopRemoteSudoRemoveResultSchema.Type;
 
 export const DesktopRemoteSudoRunInputSchema = Schema.Struct({
-  target: DesktopSshEnvironmentTargetSchema,
+  ...DesktopRemoteSudoHostSchema.fields,
   command: Schema.String,
 });
 export type DesktopRemoteSudoRunInput = typeof DesktopRemoteSudoRunInputSchema.Type;
@@ -544,6 +554,7 @@ export const DesktopRemoteSudoRunResultSchema = Schema.Struct({
   stdout: Schema.String,
   stderr: Schema.String,
   durationMs: Schema.Number,
+  address: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.String),
 });
 export type DesktopRemoteSudoRunResult = typeof DesktopRemoteSudoRunResultSchema.Type;
@@ -1287,12 +1298,12 @@ export interface DesktopBridge {
   onSshPasswordPromptSettled: (listener: (requestId: string) => void) => () => void;
   resolveSshPasswordPrompt: (requestId: string, password: string | null) => Promise<void>;
   /** Absent in desktop shells that predate Touch ID for remote sudo. */
-  getRemoteSudoStatus?: (target: DesktopSshEnvironmentTarget) => Promise<DesktopRemoteSudoStatus>;
+  getRemoteSudoStatus?: (host: DesktopRemoteSudoHost) => Promise<DesktopRemoteSudoStatus>;
   saveRemoteSudoCredential?: (
     input: DesktopRemoteSudoSaveInput,
   ) => Promise<DesktopRemoteSudoSaveResult>;
   removeRemoteSudoCredential?: (
-    target: DesktopSshEnvironmentTarget,
+    environmentId: EnvironmentId,
   ) => Promise<DesktopRemoteSudoRemoveResult>;
   runRemoteSudoCommand?: (input: DesktopRemoteSudoRunInput) => Promise<DesktopRemoteSudoRunResult>;
   getServerExposureState: () => Promise<DesktopServerExposureState>;

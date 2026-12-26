@@ -79,14 +79,15 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 
 When an agent suggests a plain `sudo` command for a remote environment, click the fingerprint button on its code block to run it on the host without opening a terminal. The first time, enter the sudo password for that host. After that, each command only needs Touch ID.
 
-- **Where the password is**: Encrypted with this Mac's Keychain and kept on this Mac. It does not sync to iCloud, and T3 Code never shows it to agents. When you approve a command, T3 Code sends the password over SSH only if `sudo` asks for it, and does not store it on the host.
+- **Where the password is**: Encrypted with this Mac's Keychain and kept on this Mac. It does not sync to iCloud, and T3 Code never shows it to agents. When you approve a command, T3 Code sends the password over SSH only if `sudo` asks for it, and does not store it on the host. As in a terminal, a host that someone else controls can read a password you send it.
+- **Where it can go**: Only to the user, address and port shown when you saved it, for that environment. If the address changes, T3 Code asks for the password again.
 - **Which commands**: One `sudo` command on one line. Commands with pipes, redirects, `&&`, variables or wildcards, and options that open a root shell such as `sudo -i`, only offer **Run in terminal**.
 - **Where they run**: In your home folder on the host, not the project folder, so use full paths. Commands cannot ask questions, so add options such as `-y`.
 - **Which environments**: Any environment this Mac can reach over SSH: one you added with **SSH**, or one paired over Tailscale or your local network whose host runs an SSH server.
-- **Sign-in**: The host must accept an SSH key or an open `ControlMaster` session, because these commands cannot ask for an SSH password. The Mac must already know the host's key: if it does not, run `ssh <host>` once in a terminal.
+- **Sign-in**: The host must accept an SSH key, because these commands cannot ask for an SSH password. They do not use a shared `ControlMaster` connection, and they turn off agent and port forwarding. The Mac must already know the host's key: if it does not, run `ssh <host>` once in a terminal.
 - **When `sudo` asks for no password**: With a `NOPASSWD` rule or a recent `sudo` sign-in, the command runs and T3 Code never sends the password.
 
-To add, replace or remove a saved password, open **Settings → Environments**, then the environment's **More actions** menu → **Touch ID for sudo…**. Removing the environment from this device also removes its password. For an environment you did not add with **SSH**, remove it while it is connected.
+To add, replace or remove a saved password, open **Settings → Environments**, then the environment's **More actions** menu → **Touch ID for sudo…**. Removing the environment from this device also removes its password.
 
 ## Browser on a remote environment
 

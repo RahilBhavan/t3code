@@ -1,7 +1,5 @@
-import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
-import { remoteStateKey } from "@t3tools/ssh/command";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
@@ -17,8 +15,11 @@ import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
 const CredentialDocument = Schema.Struct({
   version: Schema.Literal(1),
-  /** Encrypted passwords in base64, by SSH target key. */
-  credentials: Schema.Record(Schema.String, Schema.String),
+  /** By environment ID, so one environment can never use another's password. */
+  credentials: Schema.Record(
+    Schema.String,
+    Schema.Struct({ address: Schema.String, encryptedPassword: Schema.String }),
+  ),
 });
 type CredentialDocument = typeof CredentialDocument.Type;
 const CredentialDocumentJson = Schema.fromJsonString(CredentialDocument);
@@ -51,22 +52,25 @@ export class DesktopRemoteSudoEncryptionUnavailableError extends Schema.TaggedEr
 export class DesktopRemoteSudoStore extends Context.Service<
   DesktopRemoteSudoStore,
   {
-    readonly hasCredential: (
-      target: DesktopSshEnvironmentTarget,
-    ) => Effect.Effect<boolean, DesktopRemoteSudoStoreError>;
+    /** The address the environment's password was saved for. */
+    readonly savedAddress: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<string | undefined, DesktopRemoteSudoStoreError>;
     readonly saveCredential: (
-      target: DesktopSshEnvironmentTarget,
+      environmentId: EnvironmentId,
+      address: string,
       password: Redacted.Redacted<string>,
     ) => Effect.Effect<
       void,
       DesktopRemoteSudoStoreError | DesktopRemoteSudoEncryptionUnavailableError
     >;
     readonly removeCredential: (
-      target: DesktopSshEnvironmentTarget,
+      environmentId: EnvironmentId,
     ) => Effect.Effect<boolean, DesktopRemoteSudoStoreError>;
     /** Main process only: no IPC method may return this. None when it no longer decrypts. */
     readonly readCredential: (
-      target: DesktopSshEnvironmentTarget,
+      environmentId: EnvironmentId,
+      address: string,
     ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, DesktopRemoteSudoStoreError>;
   }
 >()("@t3tools/desktop/ssh/DesktopRemoteSudoStore") {}
@@ -76,11 +80,7 @@ const make = Effect.gen(function* () {
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const digest = yield* Digest.Digest;
   const writeLock = yield* Semaphore.make(1);
-
-  const keyFor = (target: DesktopSshEnvironmentTarget) =>
-    remoteStateKey(target).pipe(Effect.provideService(Digest.Digest, digest));
 
   // Electron's own profile, never the T3 home: a user can place that on a shared or synced disk.
   const documentPath = appIdentity.resolveUserDataPath.pipe(
@@ -124,12 +124,11 @@ const make = Effect.gen(function* () {
   });
 
   return DesktopRemoteSudoStore.of({
-    hasCredential: Effect.fn("desktop.remoteSudoStore.hasCredential")(function* (target) {
-      const { credentials } = yield* readDocument();
-      return Object.hasOwn(credentials, yield* keyFor(target));
+    savedAddress: Effect.fn("desktop.remoteSudoStore.savedAddress")(function* (environmentId) {
+      return (yield* readDocument()).credentials[environmentId]?.address;
     }),
     saveCredential: Effect.fn("desktop.remoteSudoStore.saveCredential")(
-      function* (target, password) {
+      function* (environmentId, address, password) {
         const encryptError = (cause: unknown) =>
           new DesktopRemoteSudoStoreError({ operation: "encrypt", cause });
         if (!(yield* safeStorage.isEncryptionAvailable.pipe(Effect.mapError(encryptError)))) {
@@ -141,31 +140,36 @@ const make = Effect.gen(function* () {
         const { credentials } = yield* readDocument();
         yield* writeDocument({
           version: 1,
-          credentials: { ...credentials, [yield* keyFor(target)]: Base64.encode(encrypted) },
+          credentials: {
+            ...credentials,
+            [environmentId]: { address, encryptedPassword: Base64.encode(encrypted) },
+          },
         });
       },
       (effect) => writeLock.withPermit(effect),
     ),
     removeCredential: Effect.fn("desktop.remoteSudoStore.removeCredential")(
-      function* (target) {
+      function* (environmentId) {
         const { credentials } = yield* readDocument();
-        const { [yield* keyFor(target)]: removed, ...rest } = credentials;
+        const { [environmentId]: removed, ...rest } = credentials;
         if (removed === undefined) return false;
         yield* writeDocument({ version: 1, credentials: rest });
         return true;
       },
       (effect) => writeLock.withPermit(effect),
     ),
-    readCredential: Effect.fn("desktop.remoteSudoStore.readCredential")(function* (target) {
-      const { credentials } = yield* readDocument();
-      const encoded = credentials[yield* keyFor(target)];
-      if (encoded === undefined) return Option.none();
-      return yield* Effect.fromResult(Base64.decode(encoded)).pipe(
-        Effect.flatMap((encrypted) => safeStorage.decryptString(encrypted)),
-        Effect.map((password) => Redacted.make(password)),
-        Effect.option,
-      );
-    }),
+    readCredential: Effect.fn("desktop.remoteSudoStore.readCredential")(
+      function* (environmentId, address) {
+        const { credentials } = yield* readDocument();
+        const saved = credentials[environmentId];
+        if (saved === undefined || saved.address !== address) return Option.none();
+        return yield* Effect.fromResult(Base64.decode(saved.encryptedPassword)).pipe(
+          Effect.flatMap((encrypted) => safeStorage.decryptString(encrypted)),
+          Effect.map((password) => Redacted.make(password)),
+          Effect.option,
+        );
+      },
+    ),
   });
 });
 

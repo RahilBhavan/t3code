@@ -1,12 +1,13 @@
 import {
+  DesktopRemoteSudoHostSchema,
   DesktopRemoteSudoRemoveResultSchema,
   DesktopRemoteSudoRunInputSchema,
   DesktopRemoteSudoRunResultSchema,
   DesktopRemoteSudoSaveInputSchema,
   DesktopRemoteSudoSaveResultSchema,
   DesktopRemoteSudoStatusSchema,
-  DesktopSshEnvironmentTargetSchema,
 } from "@t3tools/contracts/ipc";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import * as DesktopRemoteSudo from "../../ssh/DesktopRemoteSudo.ts";
@@ -15,11 +16,11 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 
 export const getRemoteSudoStatus = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.GET_REMOTE_SUDO_STATUS_CHANNEL,
-  payload: DesktopSshEnvironmentTargetSchema,
+  payload: DesktopRemoteSudoHostSchema,
   result: DesktopRemoteSudoStatusSchema,
-  handler: Effect.fn("desktop.ipc.remoteSudo.getStatus")(function* (target) {
+  handler: Effect.fn("desktop.ipc.remoteSudo.getStatus")(function* (host) {
     const remoteSudo = yield* DesktopRemoteSudo.DesktopRemoteSudo;
-    return yield* remoteSudo.getStatus(target);
+    return yield* remoteSudo.getStatus(host);
   }),
 });
 
@@ -36,11 +37,11 @@ export const saveRemoteSudoCredential = DesktopIpc.makeIpcMethod({
 
 export const removeRemoteSudoCredential = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.REMOVE_REMOTE_SUDO_CREDENTIAL_CHANNEL,
-  payload: DesktopSshEnvironmentTargetSchema,
+  payload: EnvironmentId,
   result: DesktopRemoteSudoRemoveResultSchema,
-  handler: Effect.fn("desktop.ipc.remoteSudo.removeCredential")(function* (target) {
+  handler: Effect.fn("desktop.ipc.remoteSudo.removeCredential")(function* (environmentId) {
     const remoteSudo = yield* DesktopRemoteSudo.DesktopRemoteSudo;
-    return { removed: yield* remoteSudo.removeCredential(target) };
+    return { removed: yield* remoteSudo.removeCredential(environmentId) };
   }),
 });
 

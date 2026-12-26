@@ -117,7 +117,7 @@ export function parseSimpleSudoCommand(command: string): readonly string[] | nul
   const trimmed = command.trim();
   if (UNSAFE_CHARACTER.test(trimmed)) return null;
   const words = tokenize(trimmed);
-  if (words === null || (words[0] !== "sudo" && words[0] !== "/usr/bin/sudo")) return null;
+  if (words === null || words[0] !== "sudo") return null;
   const split = splitSudoPrefix(words.slice(1));
   return split === null ? null : [...split.prefix, ...split.command];
 }

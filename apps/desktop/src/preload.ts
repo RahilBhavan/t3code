@@ -258,12 +258,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   resolveSshPasswordPrompt: (requestId, password) =>
     ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_PASSWORD_PROMPT_CHANNEL, { requestId, password }),
-  getRemoteSudoStatus: (target) =>
-    ipcRenderer.invoke(IpcChannels.GET_REMOTE_SUDO_STATUS_CHANNEL, target),
+  getRemoteSudoStatus: (host) =>
+    ipcRenderer.invoke(IpcChannels.GET_REMOTE_SUDO_STATUS_CHANNEL, host),
   saveRemoteSudoCredential: (input) =>
     ipcRenderer.invoke(IpcChannels.SAVE_REMOTE_SUDO_CREDENTIAL_CHANNEL, input),
-  removeRemoteSudoCredential: (target) =>
-    ipcRenderer.invoke(IpcChannels.REMOVE_REMOTE_SUDO_CREDENTIAL_CHANNEL, target),
+  removeRemoteSudoCredential: (environmentId) =>
+    ipcRenderer.invoke(IpcChannels.REMOVE_REMOTE_SUDO_CREDENTIAL_CHANNEL, environmentId),
   runRemoteSudoCommand: (input) =>
     ipcRenderer.invoke(IpcChannels.RUN_REMOTE_SUDO_COMMAND_CHANNEL, input),
   getServerExposureState: () => ipcRenderer.invoke(IpcChannels.GET_SERVER_EXPOSURE_STATE_CHANNEL),
